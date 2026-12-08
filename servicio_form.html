@@ -1,0 +1,14 @@
+{% extends 'base.html' %}{% import '_m.html' as m with context %}{% block title %}{{ 'Editar' if sid else 'Nuevo' }} servicio{% endblock %}
+{% block content %}
+<div class="head"><h1>{{ 'Editar servicio' if sid else 'Nuevo servicio' }}</h1></div>
+{{ m.help('El <b>tipo de trabajo</b> define la lista de roles sugeridos para cargar materiales. Si cambiás el precio actual, el cambio queda guardado en el historial de precios.') }}
+<form method="post" class="card form two">{{ m.csrf() }}
+{{ m.field('Nombre','nombre',reg.get('nombre'),req=True) }}
+<div><label for="grupo">Tipo de trabajo</label><select id="grupo" name="grupo">{% for k,v in grupos.items() %}<option value="{{ k }}" {{ 'selected' if reg.get('grupo')==k }}>{{ v }}</option>{% endfor %}</select></div>
+<div class="span2"><label for="descripcion">Descripción</label><textarea id="descripcion" name="descripcion" rows="2">{{ reg.get('descripcion') or '' }}</textarea></div>
+{{ m.field('Duración estimada (minutos)','duracion_min',reg.get('duracion_min'),'number',hint='Se usa para el costo de mano de obra y el reparto de gastos generales.') }}
+{{ m.field('Precio actual ($)','precio_actual',reg.get('precio_actual'),'number',hint='Lo que cobrás hoy. Vacío = pendiente.') }}
+{{ m.field('Margen de ganancia propio (%)','margen',reg.get('margen'),'number',hint='Opcional. Si lo dejás vacío se usa el margen general de la calculadora de precios.') }}
+{{ m.field('Gastos generales manuales ($)','gasto_general_manual',reg.get('gasto_general_manual'),'number',hint='Solo se usa si elegís el criterio «manual» en Gastos generales.') }}
+<div class="span2 row"><button class="btn gold">Guardar</button><a class="btn ghost" href="{{ url_for('servicios') }}">Cancelar</a></div>
+</form>{% endblock %}

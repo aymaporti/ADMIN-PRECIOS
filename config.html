@@ -1,0 +1,34 @@
+{% extends 'base.html' %}{% import '_m.html' as m with context %}{% block title %}Configuración{% endblock %}
+{% block content %}
+<div class="head"><h1>Configuración</h1></div>
+{{ m.help('Personalizá AP ADMIN. Los servicios, el valor de tu hora y el criterio de gastos generales se configuran en sus propias secciones del menú.') }}
+<form method="post" action="{{ url_for('config_general') }}" class="card form two">{{ m.csrf() }}<h2 class="span2">Datos y preferencias</h2>
+{{ m.field('Nombre del estudio','studio_nombre',cfg.get('studio_nombre')) }}
+<div><label>Moneda</label><select disabled><option>Pesos argentinos (ARS)</option></select><span class="hint">Toda la app trabaja en pesos argentinos.</span></div>
+<div><label for="mostrar_decimales">Mostrar centavos</label><select id="mostrar_decimales" name="mostrar_decimales"><option value="si" {{ 'selected' if cfg.get('mostrar_decimales')!='no' }}>Sí (solo cuando hay)</option><option value="no" {{ 'selected' if cfg.get('mostrar_decimales')=='no' }}>No, redondear a pesos</option></select></div>
+{{ m.field('Porcentaje de ganancia deseado general (%)','margen_default',cfg.get('margen_default'),'number',hint='Margen sobre el precio final. También se edita en la calculadora de precios.') }}
+<div class="span2"><label for="medios_pago">Medios de pago (uno por línea)</label><textarea id="medios_pago" name="medios_pago" rows="5">{{ cfg.get('medios_pago') }}</textarea></div>
+<h3 class="span2" style="margin-top:8px">Roles sugeridos por tipo de trabajo (uno por línea)</h3>
+{% for k,v in grupos.items() %}<div><label for="roles_{{ k }}">{{ v }}</label><textarea id="roles_{{ k }}" name="roles_{{ k }}" rows="6">{{ cfg.get('roles_' ~ k) }}</textarea></div>{% endfor %}
+<div class="span2"><button class="btn gold">Guardar configuración</button></div></form>
+
+<div class="card" id="categorias"><h2>Categorías</h2><div class="grid cols2">
+{% for titulo,tipo,lst in [('De gastos','gasto',cats_g),('De materiales','material',cats_m)] %}<div><h3>{{ titulo }}</h3>
+<table><tbody>{% for c in lst %}<tr><td>{{ c.nombre }} <span class="small muted">({{ c.usos }} uso{{ 's' if c.usos != 1 }})</span></td><td class="right">{{ m.del(url_for('cat_del', cid=c.id), '¿Eliminar la categoría «' ~ c.nombre ~ '»?') }}</td></tr>{% endfor %}</tbody></table>
+<form method="post" action="{{ url_for('cat_add') }}" class="row" style="margin-top:8px">{{ m.csrf() }}<input type="hidden" name="tipo" value="{{ tipo }}"><input name="nombre" placeholder="Nueva categoría" style="flex:1" required><button class="btn sm">{{ m.icon('plus') }}</button></form></div>{% endfor %}</div></div>
+
+<div class="card" id="copias"><h2>Copias de seguridad</h2>
+<p class="small muted">Se crea una copia automática por día (se guardan las últimas 30). Descargá copias a tu celular o computadora de vez en cuando: así tenés tus datos aunque el servidor falle.</p>
+<form method="post" action="{{ url_for('backup_crear') }}">{{ m.csrf() }}<button class="btn gold">Crear copia ahora</button></form>
+{% if backups %}<div class="tw" style="margin-top:10px"><table class="stack"><thead><tr><th>Fecha</th><th>Tipo</th><th class="num">Tamaño</th><th></th></tr></thead><tbody>
+{% for b in backups[:15] %}<tr><td data-l="Fecha">{{ b.fecha.strftime('%d/%m/%Y %H:%M') }}</td><td data-l="Tipo">{{ b.tipo }}</td><td data-l="Tamaño" class="num">{{ b.kb }} KB</td>
+<td class="acts nowrap"><a class="btn-icon" href="{{ url_for('backup_descargar', nombre=b.nombre) }}" title="Descargar">{{ m.icon('dl') }}</a>
+<form method="post" action="{{ url_for('backup_restaurar', nombre=b.nombre) }}" data-confirm="¿Restaurar los datos de esta copia ({{ b.fecha.strftime('%d/%m/%Y %H:%M') }})? Lo cargado después se reemplaza. Antes se guarda una copia previa por seguridad." class="inline">{{ m.csrf() }}<button class="btn ghost sm">Restaurar</button></form></td></tr>{% endfor %}</tbody></table></div>{% endif %}</div>
+
+<form method="post" action="{{ url_for('cambiar_password') }}" class="card form two" id="seguridad">{{ m.csrf() }}<h2 class="span2">Seguridad</h2>
+<p class="span2 muted small">Ingresás con: <b>{{ email }}</b>. Solo vos podés acceder; no existe registro de nuevas usuarias.</p>
+<div class="span2"><label for="actual">Contraseña actual</label><input id="actual" name="actual" type="password" autocomplete="current-password" required></div>
+<div><label for="nueva">Contraseña nueva</label><input id="nueva" name="nueva" type="password" minlength="10" autocomplete="new-password" required><span class="hint">Mínimo 10 caracteres.</span></div>
+<div><label for="repetir">Repetir contraseña nueva</label><input id="repetir" name="repetir" type="password" minlength="10" autocomplete="new-password" required></div>
+<div class="span2"><button class="btn">Cambiar contraseña</button></div></form>
+{% endblock %}

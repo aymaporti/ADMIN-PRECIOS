@@ -1,0 +1,34 @@
+{% extends 'base.html' %}{% import '_m.html' as m with context %}{% block title %}Calculadora de precios{% endblock %}
+{% block content %}
+<div class="head"><h1>Calculadora de precios</h1></div>
+{{ m.help('Para cada servicio: <b>costo total = materiales + mano de obra + gastos generales</b>. El precio sugerido usa un <b>margen sobre el precio final</b> (no un recargo sobre el costo): si el margen es 40%, el 40% del precio que cobrás es ganancia. <b>Nunca cambia tus precios solos</b>: vos decidís si aplicar uno.') }}
+<form method="post" action="{{ url_for('precios_margen') }}" class="card filters">{{ m.csrf() }}
+<div style="max-width:260px"><label for="margen_default">Porcentaje de ganancia deseado (%)</label><input id="margen_default" name="margen_default" type="number" step="any" min="0" max="99.9" value="{{ margen if margen is not none else '' }}" placeholder="Ej. completá el tuyo"><span class="hint">Es la parte del precio final que querés que quede de ganancia (menos de 100). Cada servicio puede tener el suyo.</span></div>
+<button class="btn sm">Guardar</button></form>
+<div class="grid cols2" style="margin-bottom:16px">
+<div class="kpi"><div class="l">Hora — referencia laboral</div><div class="v">{{ lab.valor_hora|ars if lab and lab.valor_hora else 'Pendiente' }}</div><div class="s">{% if lab %}{{ lab.categoria }} · dependencia{% else %}marcá una referencia vigente en <a href="{{ url_for('hora') }}#laboral">Mi hora</a>{% endif %}</div></div>
+<div class="kpi"><div class="l">Hora — independiente</div><div class="v">{{ ind.valor|ars if ind.valor is not none else 'Pendiente' }}</div><div class="s">{% if ind.valor is none %}completala en <a href="{{ url_for('hora') }}#independiente">Mi hora</a>{% else %}tu valor de hora{% endif %}</div></div></div>
+
+{% for f in filas %}{% set s = f.svc %}<div class="card"><div class="head" style="margin-bottom:8px"><div><h2>{{ s.nombre }}</h2>
+<span class="muted small">Precio actual: <b>{{ s.precio_actual|ars if s.precio_actual is not none else 'sin cargar' }}</b> · margen usado: {{ (f.margen|n(1) ~ '%') if f.margen is not none else 'sin definir' }}{{ ' (propio)' if f.margen_propio }}</span></div>
+<a class="btn ghost sm" href="{{ url_for('servicio_form', sid=s.id) }}">{{ m.icon('edit') }}Editar</a></div>
+{% if f.receta.estimado %}<p class="small warn">{{ m.estado('est') }} Los materiales incluyen consumos estimados: el resultado es aproximado.</p>{% endif %}
+<div class="tw"><table><thead><tr><th></th><th class="num">Referencia laboral</th><th class="num">Mi hora independiente</th><th class="num">Precio actual</th></tr></thead><tbody>
+{% set L = f.refs.laboral %}{% set I = f.refs.indep %}
+<tr><td>Materiales</td><td class="num">{{ f.receta.total|ars if not f.receta.vacia else '—' }}</td><td class="num">{{ f.receta.total|ars if not f.receta.vacia else '—' }}</td><td class="num">{{ f.receta.total|ars if not f.receta.vacia else '—' }}</td></tr>
+<tr><td>Mano de obra</td><td class="num">{{ L.mano_obra|ars if L.mano_obra is not none else '—' }}</td><td class="num">{{ I.mano_obra|ars if I.mano_obra is not none else '—' }}</td><td class="num muted">según referencia</td></tr>
+<tr><td>Gastos generales</td><td class="num">{{ f.gg|ars if f.gg is not none else '—' }}</td><td class="num">{{ f.gg|ars if f.gg is not none else '—' }}</td><td class="num">{{ f.gg|ars if f.gg is not none else '—' }}</td></tr>
+<tr><td><b>Costo total</b></td><td class="num"><b>{{ L.costo|ars if L.costo is not none else 'Pendiente' }}</b></td><td class="num"><b>{{ I.costo|ars if I.costo is not none else 'Pendiente' }}</b></td><td class="num">—</td></tr>
+<tr><td><b>Precio sugerido</b></td><td class="num"><b>{{ L.precio|ars if L.precio is defined and L.precio is not none else 'Pendiente' }}</b></td><td class="num"><b>{{ I.precio|ars if I.precio is defined and I.precio is not none else 'Pendiente' }}</b></td><td class="num"><b>{{ s.precio_actual|ars if s.precio_actual is not none else 'Sin cargar' }}</b></td></tr>
+<tr><td>Ganancia con ese precio</td><td class="num">{{ L.ganancia|ars if L.ganancia is defined and L.ganancia is not none else '—' }}</td><td class="num">{{ I.ganancia|ars if I.ganancia is defined and I.ganancia is not none else '—' }}</td><td class="num">{{ I.actual_ganancia|ars if I.actual_ganancia is defined else '—' }}</td></tr>
+</tbody></table></div>
+{% if f.queda is not none %}<div class="explica" style="margin-top:10px"><b>Con tu precio actual, ¿cuánto ganás realmente?</b><br>
+Cobrás {{ s.precio_actual|ars }} − materiales {{ f.receta.total|ars }} − gastos generales {{ f.gg|ars }} = <b>{{ f.queda|ars }}</b> que te quedan para vos{% if f.queda_hora is not none %} (<b>{{ f.queda_hora|ars }} por hora</b> de trabajo){% endif %}.
+{% if I.actual_margen is defined %}<br>Después de pagarte tu hora independiente, la ganancia es {{ I.actual_ganancia|ars }} ({{ I.actual_margen|n(1) }}% del precio).{% endif %}</div>{% endif %}
+{% for k in ['indep','laboral'] %}{% set R = f.refs[k] %}
+{% if R.faltan %}<p class="small muted" style="margin:8px 0 0"><b>{{ R.titulo }}:</b> falta {{ R.faltan|join('; ') }}.</p>
+{% elif R.explica %}<details style="margin-top:8px"><summary>Cómo se calculó con «{{ R.titulo }}»</summary><div class="explica"><ol>{% for e in R.explica %}<li>{{ e }}</li>{% endfor %}</ol></div>
+<form method="post" action="{{ url_for('precio_aplicar', sid=s.id) }}" data-confirm="¿Cambiar el precio de {{ s.nombre }} a {{ R.precio|round(0)|int|ars }}? El precio anterior queda en el historial." class="row" style="margin-top:8px">{{ m.csrf() }}
+<input type="hidden" name="precio" value="{{ R.precio|round(0)|int }}"><input type="hidden" name="ref" value="{{ R.titulo }}"><button class="btn gold sm">Usar {{ R.precio|round(0)|int|ars }} como mi precio</button></form></details>{% endif %}{% endfor %}
+</div>{% else %}<div class="card empty">Creá tus servicios para ver precios.</div>{% endfor %}
+{% endblock %}

@@ -1,0 +1,50 @@
+{% extends 'base.html' %}{% import '_m.html' as m with context %}{% block title %}Consumo de materiales{% endblock %}
+{% block content %}
+<div class="head"><h1>Consumo de materiales</h1></div>
+{{ m.help('Acá indicás <b>cuánto de cada producto usás en un servicio</b>. El sistema calcula el costo de cada insumo, cuántos servicios rinde cada producto y el costo total de materiales. Si no sabés el consumo exacto, estimalo y marcalo como <b>estimado</b> hasta que lo midas.') }}
+
+<details class="card"><summary>Ver un ejemplo ilustrativo (no se guarda)</summary>
+<div class="example" id="sim" style="margin-top:10px"><b>EJEMPLO — datos de práctica, no son reales</b>
+<div class="form two" style="margin-top:10px">
+<div><label for="sim-precio">Precio del producto ($)</label><input id="sim-precio" type="number" value="12000"></div>
+<div><label for="sim-cant">Cantidad que trae (ml)</label><input id="sim-cant" type="number" value="30"></div>
+<div><label for="sim-uso">Uso por servicio (ml)</label><input id="sim-uso" type="number" value="2" step="any"></div></div>
+<p style="margin:10px 0 0">Costo por ml: <b id="sim-cu"></b> · Costo por servicio: <b id="sim-cs"></b> · Rinde: <b id="sim-r"></b></p></div></details>
+
+<div class="tabs">{% for s in servs %}<a href="{{ url_for('consumo', servicio=s.id) }}" class="{{ 'on' if svc and svc.id == s.id }}">{{ s.nombre }}</a>{% endfor %}</div>
+{% if not svc %}<div class="card empty">Primero creá un servicio en «Servicios y costos».</div>{% else %}
+<div class="card"><div class="head" style="margin:0"><div><h2>{{ svc.nombre }}</h2><span class="badge b-info">{{ grupos[svc.grupo] }}</span></div>
+<div class="kpi" style="min-width:210px"><div class="l">Costo total de materiales</div><div class="v">{{ rec.total|ars }}</div>
+<div class="s">{% if rec.vacia %}{{ m.estado('pend') }} sin materiales cargados{% elif rec.pendiente %}{{ m.estado('pend') }} faltan datos{% elif rec.estimado %}{{ m.estado('est') }} incluye estimados{% else %}{{ m.estado('real') }}{% endif %}</div></div></div>
+
+{% if rec.lineas %}<div class="tw"><table><thead><tr><th>Rol</th><th>Insumo</th><th class="num">Costo/unidad</th><th class="num">Uso por servicio</th><th class="num">Costo por servicio</th><th class="num">% del total</th><th class="num">Rinde (stock)</th><th class="num">Rinde (última compra)</th><th></th></tr></thead><tbody>
+{% for l in rec.lineas %}<tr>
+<td>{{ l.rol }}</td><td>{% if l.insumo_id %}{{ l.nombre }}{% if l.marca %} <span class="muted small">{{ l.marca }}</span>{% endif %}{% if not l.activo %} <span class="badge b-info">archivado</span>{% endif %}{% else %}<span class="badge b-pend">insumo eliminado</span>{% endif %}</td>
+<td class="num">{% if l.costo_unitario is not none %}{{ l.costo_unitario|ars(2) }}/{{ l.unidad }}{% else %}{{ m.estado('pend') }}{% endif %}</td>
+<td class="num">{{ l.cantidad|n }} {{ l.unidad }} {% if l.estimado %}{{ m.estado('est') }}{% endif %}</td>
+<td class="num">{{ l.costo|ars if l.costo is not none else '—' }}</td>
+<td class="num">{{ (l.pct|n(1) ~ '%') if l.pct is not none else '—' }}</td>
+<td class="num">{{ l.rinde_stock if l.rinde_stock is not none else '—' }}</td>
+<td class="num">{{ l.rinde_compra if l.rinde_compra is not none else '—' }}</td>
+<td class="nowrap"><details><summary class="btn-icon" title="Editar">{{ m.icon('edit') }}</summary>
+<form method="post" action="{{ url_for('linea_edit', lid=l.id) }}" class="form" style="min-width:240px;margin-top:8px;text-align:left">{{ m.csrf() }}
+<div><label>Rol</label><input name="rol" value="{{ l.rol }}" list="roles"></div>
+<div><label>Insumo</label><select name="insumo_id">{% for i in insumos %}<option value="{{ i.id }}" {{ 'selected' if i.id == l.insumo_id }}>{{ i.nombre }}{{ ' – ' ~ i.marca if i.marca }}</option>{% endfor %}</select></div>
+{{ m.field('Uso por servicio','cantidad',l.cantidad,'number') }}
+<label class="chk"><input type="checkbox" name="estimado" value="1" {{ 'checked' if l.estimado }}> Es una estimación</label>
+<button class="btn sm">Guardar</button></form></details>
+{{ m.del(url_for('linea_del', lid=l.id), '¿Quitar este material del servicio? Los ingresos ya registrados no cambian.', 'Quitar') }}</td></tr>{% endfor %}</tbody>
+<tfoot><tr><td colspan="4">Costo total de materiales por servicio</td><td class="num">{{ rec.total|ars }}</td><td class="num">100%</td><td colspan="3"></td></tr></tfoot></table></div>
+<p class="small muted">«Rinde (stock)» = cuántos servicios te alcanzan con lo que tenés hoy. «Rinde (última compra)» = cuántos servicios rinde el envase completo de la última compra.</p>
+{% else %}<div class="empty">Este servicio todavía no tiene materiales. Agregá el primero abajo.</div>{% endif %}</div>
+
+<div class="card"><h3>Agregar material a «{{ svc.nombre }}»</h3>
+{% if not insumos %}<p class="muted">Primero cargá insumos en <a href="{{ url_for('inventario') }}">Inventario</a>.</p>{% else %}
+<datalist id="roles">{% for r in roles %}<option value="{{ r }}">{% endfor %}</datalist>
+<form method="post" action="{{ url_for('linea_add', sid=svc.id) }}" class="form two">{{ m.csrf() }}
+<div><label for="rol">Rol dentro del servicio *</label><input id="rol" name="rol" list="roles" required placeholder="Base, Top coat, Lima…"><span class="hint">Elegí de la lista o escribí uno nuevo. La lista se edita en Configuración.</span></div>
+<div><label for="insumo_id">Insumo *</label><select id="insumo_id" name="insumo_id" required><option value="">— Elegir —</option>{% for i in insumos %}<option value="{{ i.id }}">{{ i.nombre }}{{ ' – ' ~ i.marca if i.marca }} ({{ i.unidad }})</option>{% endfor %}</select></div>
+{{ m.field('Cuánto usás por servicio','cantidad','','number',req=True,hint='En la unidad del insumo (ej. 2 si usás 2 ml).') }}
+<label class="chk" style="align-self:end"><input type="checkbox" name="estimado" value="1"> Es una estimación (todavía no medí el consumo)</label>
+<div class="span2"><button class="btn gold">{{ m.icon('plus') }}Agregar</button></div></form>{% endif %}</div>{% endif %}
+{% endblock %}

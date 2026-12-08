@@ -1,0 +1,20 @@
+{% extends 'base.html' %}{% import '_m.html' as m with context %}{% block title %}Referencia laboral{% endblock %}
+{% block content %}
+<div class="head"><h1>{{ 'Editar' if rid else 'Cargar' }} referencia laboral</h1></div>
+{{ m.help('Cargá solo datos que hayas verificado en una fuente (convenio colectivo, sindicato, Boletín Oficial, InfoLEG). Revisá que la <b>categoría</b> sea la de manicura y que la escala esté <b>vigente</b>. Esto es el sueldo de una trabajadora <u>en relación de dependencia</u>, no el de una profesional independiente.') }}
+<form method="post" class="card form two">{{ m.csrf() }}
+{{ m.field('Fuente consultada','fuente',reg.get('fuente'),req=True,cls='span2') }}
+{{ m.field('Enlace a la publicación','url',reg.get('url'),'url',cls='span2',ph='https://…') }}
+{{ m.field('Convenio','convenio',reg.get('convenio')) }}
+{{ m.field('Categoría laboral','categoria',reg.get('categoria')) }}
+{{ m.field('Fecha de publicación','fecha_publicacion',reg.get('fecha_publicacion'),'date') }}
+{{ m.field('Fecha de vigencia (hasta)','fecha_vigencia',reg.get('fecha_vigencia'),'date',hint='Último día en que rige esta escala. Si ya pasó, se marca como vencida.') }}
+{{ m.field('Fecha de última consulta','fecha_consulta',reg.get('fecha_consulta'),'date') }}
+{{ m.field('Jornada semanal (horas)','horas_semanales',reg.get('horas_semanales'),'number',hint='Horas por semana que corresponden a ese sueldo.') }}
+{{ m.field('Sueldo básico mensual ($)','sueldo_mensual',reg.get('sueldo_mensual'),'number') }}
+{{ m.field('Adicionales mensuales ($)','adicionales',reg.get('adicionales'),'number') }}
+{{ m.field('No remunerativos mensuales ($)','no_remunerativo',reg.get('no_remunerativo'),'number') }}
+<div class="span2"><label for="notas">Notas</label><textarea id="notas" name="notas" rows="3">{{ reg.get('notas') or '' }}</textarea></div>
+<label class="chk span2"><input type="checkbox" name="vigente" value="1" {{ 'checked' if reg.get('vigente') }}> Usar esta referencia en la calculadora de precios (solo si está vigente)</label>
+<div class="span2 row"><button class="btn gold">Guardar</button><a class="btn ghost" href="{{ url_for('hora') }}">Cancelar</a></div>
+</form>{% endblock %}

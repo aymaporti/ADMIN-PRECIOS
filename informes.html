@@ -1,0 +1,42 @@
+{% extends 'base.html' %}{% import '_m.html' as m with context %}{% block title %}Informes{% endblock %}
+{% block content %}
+<div class="head"><h1>Informes y estadísticas</h1>
+<div class="row">{% for n in ['ingresos','gastos','inventario','compras','consumos','precios'] %}<a class="btn ghost sm" href="{{ url_for('exportar', nombre=n) }}">{{ m.icon('dl') }}{{ n|capitalize }}</a>{% endfor %}</div></div>
+{{ m.help('Informes automáticos con tus datos reales. Los botones descargan <b>CSV</b> (se abre directo en Excel). La ganancia neta es siempre <b>cobrado − gastos − materiales usados</b>.') }}
+<form class="filters" method="get"><div style="max-width:160px"><label for="anio">Año</label><input id="anio" name="anio" type="number" value="{{ anio }}" min="2020" max="2100"></div><button class="btn sm">Ver</button></form>
+
+<div class="card"><h2>Ingresos, gastos y ganancia por mes — {{ anio }}</h2>
+<div class="chart">{% for x in meses %}<div class="c" title="Mes {{ x.mes }}: cobrado {{ x.cobrado|ars }} · gastos {{ x.gastos|ars }}"><div class="bars"><div class="bar bi" style="height:{{ x.hi }}%"></div><div class="bar bg" style="height:{{ x.hg }}%"></div></div><div class="e">{{ x.mes }}</div></div>{% endfor %}</div>
+<div class="legend"><span><i style="background:var(--gold)"></i>Cobrado</span><span><i style="background:var(--black)"></i>Gastos</span></div>
+<div class="tw"><table><thead><tr><th>Mes</th><th class="num">Cobrado</th><th class="num">Gastos</th><th class="num">Materiales usados</th><th class="num">Ganancia neta</th><th class="num">Compras inventario</th></tr></thead><tbody>
+{% for x in meses %}<tr><td>{{ ['','Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'][x.mes] }}</td><td class="num">{{ x.cobrado|ars }}</td><td class="num">{{ x.gastos|ars }}</td><td class="num">{{ x.materiales|ars }}{{ ' *' if x.mat_estimado }}</td><td class="num {{ 'err' if x.neta < 0 }}"><b>{{ x.neta|ars }}</b></td><td class="num muted">{{ x.compras|ars }}</td></tr>{% endfor %}</tbody>
+<tfoot><tr><td>Total</td><td class="num">{{ meses|sum(attribute='cobrado')|ars }}</td><td class="num">{{ meses|sum(attribute='gastos')|ars }}</td><td class="num">{{ meses|sum(attribute='materiales')|ars }}</td><td class="num">{{ meses|sum(attribute='neta')|ars }}</td><td class="num">{{ meses|sum(attribute='compras')|ars }}</td></tr></tfoot></table></div>
+<p class="small muted">* incluye consumos estimados.</p></div>
+
+<div class="card"><h2>Comparación entre meses</h2>
+<form class="filters" method="get"><input type="hidden" name="anio" value="{{ anio }}"><div><label for="a">Mes A</label><input type="month" id="a" name="a" value="{{ a }}"></div><div><label for="b">Mes B</label><input type="month" id="b" name="b" value="{{ b }}"></div><button class="btn sm">Comparar</button></form>
+{% if ra and rb %}<table><thead><tr><th></th><th class="num">{{ a }}</th><th class="num">{{ b }}</th><th class="num">Diferencia</th></tr></thead><tbody>
+{% for lbl,k in [('Ingresos cobrados','cobrado'),('Gastos','gastos'),('Materiales usados','materiales'),('Ganancia neta','neta'),('Servicios realizados','servicios')] %}
+<tr><td>{{ lbl }}</td><td class="num">{{ (ra[k]|ars) if k != 'servicios' else ra[k] }}</td><td class="num">{{ (rb[k]|ars) if k != 'servicios' else rb[k] }}</td>
+<td class="num {{ 'ok' if ra[k] - rb[k] > 0 and k != 'gastos' and k != 'materiales' else ('err' if ra[k] - rb[k] < 0 and k != 'gastos' and k != 'materiales' else '') }}">{{ ((ra[k] - rb[k])|ars) if k != 'servicios' else (ra[k] - rb[k]) }}{% if rb[k] %} ({{ ((ra[k] / rb[k] - 1) * 100)|n(1) }}%){% endif %}</td></tr>{% endfor %}</tbody></table>
+<p class="small muted">Diferencia = mes A − mes B.</p>{% else %}<p class="muted">Elegí dos meses válidos.</p>{% endif %}</div>
+
+<div class="grid cols2">
+<div class="card"><h2>Servicios más rentables ({{ anio }})</h2><p class="small muted">Cobrado − materiales usados.</p>
+{% if rentables %}<table><thead><tr><th>Servicio</th><th class="num">Veces</th><th class="num">Cobrado</th><th class="num">Te queda</th></tr></thead><tbody>{% for r in rentables %}<tr><td>{{ r.n }}</td><td class="num">{{ r.cant }}</td><td class="num">{{ r.cob|ars }}</td><td class="num">{{ r.margen|ars }}</td></tr>{% endfor %}</tbody></table>{% else %}<div class="empty">Sin datos.</div>{% endif %}</div>
+<div class="card"><h2>Productos más utilizados ({{ anio }})</h2>
+{% if usados %}<table><thead><tr><th>Producto</th><th class="num">Cantidad</th><th class="num">Costo</th></tr></thead><tbody>{% for u in usados %}<tr><td>{{ u.n }}</td><td class="num">{{ u.cant|n }} {{ u.unidad }}</td><td class="num">{{ u.costo|ars }}</td></tr>{% endfor %}</tbody></table>{% else %}<div class="empty">Todavía no registraste servicios con materiales.</div>{% endif %}</div></div>
+
+<div class="card"><h2>Costo de cada servicio</h2><div class="tw"><table><thead><tr><th>Servicio</th><th class="num">Materiales</th><th class="num">Mano de obra</th><th class="num">Gastos grales.</th><th class="num">Costo total</th><th class="num">Precio actual</th></tr></thead><tbody>
+{% for f in costos %}{% set I = f.refs.indep %}<tr><td>{{ f.svc.nombre }}</td><td class="num">{{ f.receta.total|ars if not f.receta.vacia else '—' }}</td><td class="num">{{ I.mano_obra|ars if I.mano_obra is not none else '—' }}</td><td class="num">{{ f.gg|ars if f.gg is not none else '—' }}</td><td class="num">{{ I.costo|ars if I.costo is not none else 'Pendiente' }}</td><td class="num">{{ f.svc.precio_actual|ars if f.svc.precio_actual is not none else '—' }}</td></tr>{% endfor %}</tbody></table></div>
+<p class="small muted">Mano de obra calculada con tu valor de hora independiente.</p></div>
+
+<div class="card"><h2>Consumo de materiales ({{ anio }})</h2>
+{% if usados %}<table><thead><tr><th>Producto</th><th class="num">Veces usado</th><th class="num">Cantidad total</th><th class="num">Costo total</th></tr></thead><tbody>{% for u in usados %}<tr><td>{{ u.n }}</td><td class="num">{{ u.veces }}</td><td class="num">{{ u.cant|n }} {{ u.unidad }}</td><td class="num">{{ u.costo|ars }}</td></tr>{% endfor %}</tbody></table>{% else %}<div class="empty">Sin consumos registrados.</div>{% endif %}</div>
+
+<div class="card"><h2>Evolución de precios</h2>
+<form class="filters" method="get"><input type="hidden" name="anio" value="{{ anio }}"><div><label for="insumo">Insumo</label><select id="insumo" name="insumo" data-autosubmit><option value="">— Elegir —</option>{% for i in insumos %}<option value="{{ i.id }}" {{ 'selected' if ins_id == i.id }}>{{ i.nombre }}</option>{% endfor %}</select></div><button class="btn sm">Ver</button></form>
+{% if evol %}<table><thead><tr><th>Fecha</th><th class="num">Costo por {{ evol.ins.unidad }}</th><th class="num">Variación</th></tr></thead><tbody>{% for e in evol.filas %}<tr><td>{{ e.c.fecha|fecha }}</td><td class="num">{{ e.c.costo_unitario|ars(2) }}</td><td class="num">{% if e.var is none %}—{% else %}<span class="{{ 'err' if e.var > 0 else 'ok' }}">{{ '+' if e.var > 0 }}{{ e.var|n(1) }}%</span>{% endif %}</td></tr>{% endfor %}</tbody></table>{% endif %}
+<h3 style="margin-top:16px">Historial de precios de tus servicios</h3>
+{% if hist_precios %}<table><thead><tr><th>Fecha</th><th>Servicio</th><th class="num">Antes</th><th class="num">Después</th><th>Motivo</th></tr></thead><tbody>{% for p in hist_precios %}<tr><td>{{ p.fecha|fecha }}</td><td>{{ p.servicio_nombre }}</td><td class="num">{{ p.precio_anterior|ars }}</td><td class="num">{{ p.precio_nuevo|ars }}</td><td>{{ p.motivo }}</td></tr>{% endfor %}</tbody></table>{% else %}<p class="muted">Todavía no hay cambios de precio registrados.</p>{% endif %}</div>
+{% endblock %}

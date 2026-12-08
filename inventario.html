@@ -1,0 +1,21 @@
+{% extends 'base.html' %}{% import '_m.html' as m with context %}{% block title %}Inventario{% endblock %}
+{% block content %}
+<div class="head"><h1>Inventario de materiales</h1><div class="row"><a class="btn gold" href="{{ url_for('insumo_form') }}">{{ m.icon('plus') }}Nuevo insumo</a>
+<a class="btn ghost sm" href="{{ url_for('exportar', nombre='inventario') }}">{{ m.icon('dl') }}CSV</a></div></div>
+{{ m.help('Todos los productos que usás para trabajar. Al crear un insumo cargás su <b>primera compra</b>; después registrás nuevas compras desde su ficha y el sistema guarda el historial de precios. El <b>costo por unidad</b> sale de la última compra (precio ÷ cantidad).') }}
+<div class="kpi" style="margin-bottom:14px"><div class="l">Valor total del inventario</div><div class="v">{{ inv|ars }}</div>{% if sin %}<div class="s">{{ m.estado('pend') }} {{ sin }} insumo(s) sin costo</div>{% endif %}</div>
+<form class="filters" method="get">
+<div><label for="q">Buscar</label><input id="q" name="q" value="{{ q }}" placeholder="Nombre o marca"></div>
+<div><label for="categoria">Categoría</label><select id="categoria" name="categoria" data-autosubmit><option value="">Todas</option>{% for c in cats %}<option {{ 'selected' if c == cat }}>{{ c }}</option>{% endfor %}</select></div>
+<div><label for="archivados">Mostrar</label><select id="archivados" name="archivados" data-autosubmit><option value="0">Activos</option><option value="1" {{ 'selected' if arch }}>Archivados</option></select></div>
+<button class="btn sm">Buscar</button></form>
+<div class="card tw">{% if rows %}<table class="stack"><thead><tr><th>Insumo</th><th>Categoría</th><th class="num">Disponible</th><th class="num">Costo por unidad</th><th class="num">Valor</th><th></th></tr></thead><tbody>
+{% for r in rows %}{% set bajo = r.stock_minimo > 0 and r.cantidad_disponible <= r.stock_minimo %}<tr>
+<td data-l="Insumo"><a href="{{ url_for('insumo_detalle', iid=r.id) }}"><b>{{ r.nombre }}</b></a>{% if r.marca %}<div class="small muted">{{ r.marca }}</div>{% endif %}</td>
+<td data-l="Categoría">{{ r.categoria or '—' }}</td>
+<td data-l="Disponible" class="num {{ 'err' if r.cantidad_disponible < 0 }}">{{ r.cantidad_disponible|n }} {{ r.unidad }}{% if bajo %}<div><span class="badge b-pend">Por agotarse</span></div>{% endif %}{% if r.cantidad_disponible < 0 %}<div class="small">Stock negativo: revisá</div>{% endif %}</td>
+<td data-l="Costo por unidad" class="num">{% if r.costo_unitario is not none %}{{ r.costo_unitario|ars(2) }} / {{ r.unidad }}{% else %}{{ m.estado('pend') }}{% endif %}</td>
+<td data-l="Valor" class="num">{{ ((r.cantidad_disponible * r.costo_unitario) if r.costo_unitario is not none else none)|ars }}</td>
+<td class="acts nowrap">{% if arch %}<form class="inline" method="post" action="{{ url_for('insumo_restore', iid=r.id) }}">{{ m.csrf() }}<button class="btn sm ghost">Restaurar</button></form>
+{% else %}{{ m.editbtn(url_for('insumo_form', iid=r.id)) }}{{ m.del(url_for('insumo_del', iid=r.id), '¿Eliminar este insumo? Se archiva: los servicios y costos históricos no se borran y podés restaurarlo.') }}{% endif %}</td></tr>{% endfor %}</tbody></table>
+{% else %}<div class="empty">{{ 'No hay insumos archivados.' if arch else 'Todavía no cargaste insumos. Empezá con «Nuevo insumo».' }}</div>{% endif %}</div>{% endblock %}

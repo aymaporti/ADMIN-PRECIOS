@@ -1,0 +1,28 @@
+{% extends 'base.html' %}{% import '_m.html' as m with context %}{% block title %}Ingresos{% endblock %}
+{% block content %}
+<div class="head"><h1>Ingresos</h1><div class="row"><a class="btn gold" href="{{ url_for('ingreso_form') }}">{{ m.icon('plus') }}Nuevo ingreso</a>
+<a class="btn ghost sm" href="{{ url_for('exportar', nombre='ingresos') }}">{{ m.icon('dl') }}CSV</a></div></div>
+{{ m.help('Registrá cada servicio que cobrás. <b>Registrado</b> es lo que corresponde cobrar (importe − descuento); <b>cobrado</b> es la plata que efectivamente entró. Si elegís un servicio con materiales cargados, el sistema calcula su costo y descuenta el stock automáticamente.') }}
+<form class="filters" method="get">
+<div><label for="desde">Desde</label><input type="date" id="desde" name="desde" value="{{ d.isoformat() }}"></div>
+<div><label for="hasta">Hasta</label><input type="date" id="hasta" name="hasta" value="{{ h.isoformat() }}"></div>
+<div><label for="servicio">Servicio</label><select id="servicio" name="servicio"><option value="">Todos</option>{% for n in nombres %}<option {{ 'selected' if n == sv }}>{{ n }}</option>{% endfor %}</select></div>
+<div><label for="estado">Cobro</label><select id="estado" name="estado"><option value="">Todos</option><option value="cobrado" {{ 'selected' if estado=='cobrado' }}>Cobrados</option><option value="pendiente" {{ 'selected' if estado=='pendiente' }}>Con saldo pendiente</option></select></div>
+<button class="btn sm">Filtrar</button></form>
+<div class="grid kpis" style="grid-template-columns:repeat(2,1fr);margin-bottom:14px">
+<div class="kpi"><div class="l">Registrado</div><div class="v">{{ tot.reg|ars }}</div></div>
+<div class="kpi gold"><div class="l">Efectivamente cobrado</div><div class="v">{{ tot.cob|ars }}</div><div class="s">Pendiente: {{ (tot.reg - tot.cob)|ars }}</div></div></div>
+<div class="card tw">
+{% if rows %}<table class="stack"><thead><tr><th>Fecha</th><th>Servicio</th><th>Clienta</th><th class="num">Total</th><th class="num">Cobrado</th><th>Medio</th><th class="num">Materiales</th><th></th></tr></thead><tbody>
+{% for r in rows %}{% set total = r.importe - r.descuento %}<tr>
+<td data-l="Fecha">{{ r.fecha|fecha }}</td>
+<td data-l="Servicio">{{ r.servicio_nombre }}{% if r.cantidad > 1 %} ×{{ r.cantidad }}{% endif %}{% if r.observaciones %}<div class="small muted">{{ r.observaciones }}</div>{% endif %}</td>
+<td data-l="Clienta">{{ r.clienta or '—' }}</td>
+<td data-l="Total" class="num">{{ total|ars }}{% if r.descuento %}<div class="small muted">desc. {{ r.descuento|ars }}</div>{% endif %}</td>
+<td data-l="Cobrado" class="num">{{ r.cobrado|ars }}{% if r.cobrado + 0.004 < total %}<div><span class="badge b-pend">Debe {{ (total - r.cobrado)|ars }}</span></div>{% endif %}</td>
+<td data-l="Medio">{{ r.medio_pago or '—' }}</td>
+<td data-l="Materiales" class="num">{% if r.costo_materiales %}{{ r.costo_materiales|ars }} {{ m.estado('est' if r.materiales_estimado else 'real') }}{% else %}—{% endif %}</td>
+<td class="acts nowrap">{% if r.cobrado + 0.004 < total %}<form class="inline" method="post" action="{{ url_for('ingreso_cobrar', iid=r.id) }}">{{ m.csrf() }}<button class="btn-icon" title="Marcar como cobrado" aria-label="Marcar como cobrado">{{ m.icon('check') }}</button></form>{% endif %}
+{{ m.editbtn(url_for('ingreso_form', iid=r.id)) }}{{ m.del(url_for('ingreso_del', iid=r.id), '¿Eliminar este ingreso? Si había descontado stock, se devuelve.') }}</td></tr>{% endfor %}</tbody></table>
+{% else %}<div class="empty">No hay ingresos con estos filtros.</div>{% endif %}</div>
+{% endblock %}
