@@ -1,0 +1,13 @@
+{% extends 'base.html' %}{% import '_m.html' as m with context %}{% block title %}Categorías de deudas{% endblock %}
+{% block content %}
+<div class="head"><h1>Categorías de deudas</h1><a class="btn ghost sm" href="{{ url_for('deudas') }}">Volver a deudas</a></div>
+{{ m.help('Creá las categorías que quieras (por ejemplo: Proveedores, Tarjetas, Préstamos…). Si borrás una, <b>sus deudas no se eliminan</b>: quedan «Sin categoría» con todo su historial.') }}
+<div class="card"><form method="post" action="{{ url_for('deudas_cat_add') }}" class="row">{{ m.csrf() }}<input name="nombre" placeholder="Nombre de la nueva categoría" style="flex:1;min-width:200px" required><button class="btn gold">{{ m.icon('plus') }}Crear</button></form></div>
+{% for x in cats %}<div class="card"><div class="head" style="margin-bottom:6px"><div><h3 style="margin:0">{{ x.c.nombre }}</h3><div class="muted small">{{ x.n }} deuda(s) · saldo {{ x.saldo|ars }}</div></div>
+<div class="row"><a class="btn sm" href="{{ url_for('deudas', categoria=x.c.id) }}">Ver deudas</a>
+<details><summary class="btn-icon" title="Editar nombre">{{ m.icon('edit') }}</summary>
+<form method="post" action="{{ url_for('deudas_cat_edit', cid=x.c.id) }}" class="form" style="min-width:230px;margin-top:8px;text-align:left">{{ m.csrf() }}{{ m.field('Nombre','nombre',x.c.nombre) }}<button class="btn sm">Guardar</button></form></details>
+{{ m.del(url_for('deudas_cat_del', cid=x.c.id), '¿Eliminar la categoría «' ~ x.c.nombre ~ '»? ' ~ ('Sus ' ~ x.n ~ ' deuda(s) se conservan y quedan sin categoría.' if x.n else 'No tiene deudas.')) }}</div></div></div>
+{% else %}<div class="card empty">Todavía no creaste categorías.</div>{% endfor %}
+{% if sin_n %}<div class="card"><h3 style="margin:0">Sin categoría</h3><div class="muted small">{{ sin_n }} deuda(s) · saldo {{ sin_saldo|ars }}</div><a class="btn sm" style="margin-top:8px" href="{{ url_for('deudas', categoria='sin') }}">Ver deudas</a></div>{% endif %}
+{% endblock %}

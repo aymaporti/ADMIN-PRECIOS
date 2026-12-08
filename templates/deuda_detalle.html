@@ -1,0 +1,32 @@
+{% extends 'base.html' %}{% import '_m.html' as m with context %}{% block title %}{{ d.nombre }}{% endblock %}
+{% block content %}
+<div class="head"><div><h1>{{ d.nombre }}</h1><div class="muted">Le debo a <b>{{ d.acreedor }}</b> · {{ 'Negocio' if d.ambito=='negocio' else 'Personal' }} · {{ d.cat_nombre or ('Sin categoría' ~ (' (antes: ' ~ d.categoria_previa ~ ')' if d.categoria_previa else '')) }}</div>
+{% if d.descripcion %}<p class="small muted" style="margin:4px 0 0">{{ d.descripcion }}</p>{% endif %}</div>
+<div class="row">{{ m.editbtn(url_for('deuda_editar', did=d.id)) }}{{ m.del(url_for('deuda_eliminar', did=d.id), '¿Eliminar esta deuda con todas sus cuotas y su historial? Los gastos ya cargados en Gastos no se borran.') }}<a class="btn ghost sm" href="{{ url_for('deudas') }}">Volver</a></div></div>
+<div class="grid kpis">
+<div class="kpi"><div class="l">Valor total</div><div class="v">{{ (d.total if d.total is not none else d.suma_cuotas)|ars }}</div><div class="s">suma de cuotas {{ d.suma_cuotas|ars }}</div></div>
+<div class="kpi"><div class="l">Pagado</div><div class="v">{{ d.pagado|ars }}</div><div class="s">{{ d.n_pagadas }} de {{ d.n_cuotas }} cuotas</div></div>
+<div class="kpi gold"><div class="l">Saldo pendiente</div><div class="v">{{ d.saldo|ars }}</div><div class="s">{{ d.n_pend }} cuota(s) restantes</div></div>
+<div class="kpi"><div class="l">Próximo vencimiento</div><div class="v" style="font-size:1.3rem">{{ d.prox_venc|fecha if d.prox_venc else 'Saldada' }}</div></div></div>
+<p class="small muted" style="margin-top:10px">Relación con Gastos: <b>{{ trat[d.tratamiento] }}</b>{% if gasto %} → «{{ gasto.descripcion }}» ({{ gasto.importe|ars }}, {{ gasto.fecha|fecha }}){% endif %}.</p>
+{% if d.observaciones %}<p class="small muted">Obs.: {{ d.observaciones }}</p>{% endif %}
+
+<div class="card tw"><h2>Cuotas</h2><table class="stack"><thead><tr><th>N°</th><th class="num">Importe</th><th>Vencimiento</th><th>Estado</th><th>Pago</th><th></th></tr></thead><tbody>
+{% for c in cuotas %}<tr class="{{ 'row-venc' if c.st=='vencida' else ('row-prox' if c.st=='proxima') }}">
+<td data-l="N°"><b>{{ c.numero }}/{{ d.cuotas_total }}</b></td><td data-l="Importe" class="num">{{ c.importe|ars }}</td><td data-l="Vencimiento">{{ c.vencimiento|fecha }}</td>
+<td data-l="Estado">{% if c.st=='pagada' %}<span class="badge b-real">Pagada</span>{% elif c.st=='vencida' %}<span class="badge b-pend">Vencida</span>{% elif c.st=='proxima' %}<span class="badge b-est">Vence pronto</span>{% else %}<span class="badge b-info">Pendiente</span>{% endif %}</td>
+<td data-l="Pago">{% if c.st=='pagada' %}{% if c.pago_previo %}<span class="small muted">Pagada antes de cargarla</span>{% else %}{{ c.pagada_en|fecha }} · {{ c.importe_pagado|ars }}{% if c.medio_pago %}<div class="small muted">{{ c.medio_pago }}</div>{% endif %}{% if c.gasto %}<div class="small muted">Vinculado al gasto «{{ c.gasto.descripcion }}»</div>{% elif c.gasto_nuevo %}<div class="small muted">Registrado como gasto</div>{% endif %}{% endif %}{% else %}—{% endif %}{% if c.observaciones %}<div class="small muted">{{ c.observaciones }}</div>{% endif %}</td>
+<td class="acts nowrap">
+{% if c.st=='pagada' %}<a class="btn-icon" title="Corregir pago" aria-label="Corregir pago" href="{{ url_for('cuota_pagar', cid=c.id) }}">{{ m.icon('edit') }}</a>
+<form method="post" action="{{ url_for('cuota_deshacer', cid=c.id) }}" data-confirm="¿Deshacer el pago de la cuota {{ c.numero }}? Volverá a pendiente y el saldo se recalcula." class="inline">{{ m.csrf() }}<button class="btn sm ghost">Deshacer pago</button></form>
+{% else %}<a class="btn gold sm" href="{{ url_for('cuota_pagar', cid=c.id) }}">Registrar pago</a>
+<details><summary class="btn-icon" title="Editar cuota">{{ m.icon('edit') }}</summary>
+<form method="post" action="{{ url_for('cuota_editar', cid=c.id) }}" class="form" style="min-width:230px;margin-top:8px;text-align:left">{{ m.csrf() }}
+{{ m.field('Importe ($)','importe',c.importe,'number') }}{{ m.field('Vencimiento','vencimiento',c.vencimiento,'date') }}{{ m.field('Observaciones','observaciones',c.observaciones) }}<button class="btn sm">Guardar</button></form></details>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+
+<div class="card"><h2>Historial</h2><p class="small muted">Pagos, correcciones y modificaciones, con el saldo que quedó después de cada movimiento.</p>
+<div class="tw"><table class="stack"><thead><tr><th>Cuándo</th><th>Movimiento</th><th class="num">Importe</th><th class="num">Saldo después</th></tr></thead><tbody>
+{% for h in hist %}<tr><td data-l="Cuándo">{{ h.momento[8:10] }}/{{ h.momento[5:7] }}/{{ h.momento[:4] }} {{ h.momento[11:] }}</td>
+<td data-l="Movimiento"><span><span class="badge {{ 'b-real' if h.tipo=='pago' else ('b-pend' if h.tipo=='correccion_pago' else 'b-info') }}">{{ {'creacion':'Alta','pago':'Pago','correccion_pago':'Corrección','edicion':'Edición','cuota_editada':'Cuota editada'}[h.tipo] }}</span> {{ h.detalle }}</span></td>
+<td data-l="Importe" class="num">{{ h.importe|ars if h.importe is not none else '—' }}</td><td data-l="Saldo después" class="num">{{ h.saldo_posterior|ars }}</td></tr>{% endfor %}</tbody></table></div></div>
+{% endblock %}

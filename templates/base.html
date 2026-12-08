@@ -1,0 +1,50 @@
+{% import '_m.html' as m with context %}<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#1c1a19">
+<title>{% block title %}{% endblock %} · AP ADMIN</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+{% set nav = [
+ ('inicio','Inicio','home',['inicio']),
+ ('ingresos','Ingresos','up',['ingresos','ingreso_form']),
+ ('gastos','Gastos','card',['gastos','gasto_form']),
+ ('inventario','Inventario','box',['inventario','insumo_form','insumo_detalle']),
+ ('consumo','Consumo de materiales','drop',['consumo']),
+ ('servicios','Servicios y costos','star',['servicios','servicio_form']),
+ ('hora','Valor de mi hora','clock',['hora','ref_form']),
+ ('generales','Gastos generales','layers',['generales']),
+ ('deudas','Deudas y cuotas','card',['deudas','deuda_nueva','deuda_editar','deuda_detalle','deudas_cuotas','deudas_categorias','cuota_pagar','deudas_flujo']),
+ ('precios','Calculadora de precios','tag',['precios']),
+ ('informes','Informes','bars',['informes']),
+ ('config','Configuración','cog',['config'])] %}
+<div class="app">
+<nav class="side" aria-label="Menú principal">
+  <div class="brand">{{ cfg.get('studio_nombre') or 'AP NAILS STUDIO' }}<small>AP ADMIN</small></div>
+  {% for ep,lbl,ic,eps in nav %}<a href="{{ url_for(ep) }}" class="{{ 'on' if endpoint in eps }}">{{ m.icon(ic) }}{{ lbl }}</a>{% endfor %}
+  <form method="post" action="{{ url_for('logout') }}">{{ m.csrf() }}<a href="#" onclick="this.parentNode.submit();return false" style="color:#b9ac9c">{{ m.icon('out') }}Cerrar sesión</a></form>
+</nav>
+<main class="main">
+  {% with msgs = get_flashed_messages(with_categories=true) %}{% for c,t in msgs %}<div class="flash {{ c }}" role="status">{{ t }}</div>{% endfor %}{% endwith %}
+  {% block content %}{% endblock %}
+</main>
+</div>
+<nav class="bottom" aria-label="Menú">
+  {% for ep,lbl,ic,eps in nav[:4] %}<a href="{{ url_for(ep) }}" class="{{ 'on' if endpoint in eps }}">{{ m.icon(ic) }}{{ lbl.split(' ')[0] }}</a>{% endfor %}
+  <button id="btn-mas" type="button">{{ m.icon('menu') }}Más</button>
+</nav>
+<div class="sheet" id="sheet"><div>
+  {% for ep,lbl,ic,eps in nav[4:] %}<a href="{{ url_for(ep) }}" class="{{ 'on' if endpoint in eps }}">{{ m.icon(ic) }}{{ lbl }}</a>{% endfor %}
+  <form method="post" action="{{ url_for('logout') }}">{{ m.csrf() }}<button>{{ m.icon('out') }}Cerrar sesión</button></form>
+</div></div>
+<dialog id="confirm-dlg"><h3>¿Confirmás?</h3><p id="confirm-msg"></p>
+  <div class="row end"><button id="confirm-no" class="btn ghost sm" type="button">Cancelar</button><button id="confirm-yes" class="btn gold sm" type="button">Sí, continuar</button></div></dialog>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

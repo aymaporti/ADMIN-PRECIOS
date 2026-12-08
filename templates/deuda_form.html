@@ -1,0 +1,29 @@
+{% extends 'base.html' %}{% import '_m.html' as m with context %}{% block title %}{{ 'Editar' if did else 'Nueva' }} deuda{% endblock %}
+{% block content %}
+<div class="head"><h1>{{ 'Editar deuda' if did else 'Nueva deuda' }}</h1></div>
+{% if not did %}{{ m.help('Ejemplo ilustrativo (no se carga): «Heladera», a «Comercio X», 6 cuotas, valor de cuota y próximo vencimiento. Cargá el <b>total o el valor de cuota</b>: el otro se calcula solo. Al guardar se crean todas las cuotas, una por mes.') }}
+{% else %}{{ m.help('Podés cambiar cualquier dato. Las <b>cuotas ya pagadas no se tocan</b>; los cambios de valor de cuota y de vencimiento se aplican a las pendientes. Cada modificación queda en el historial.') }}{% endif %}
+<form method="post" class="card form two">{{ m.csrf() }}
+{{ m.field('Nombre de la deuda','nombre',reg.get('nombre'),req=True,ph='Ej. Heladera') }}
+{{ m.field('A quién le debo (persona, empresa o comercio)','acreedor',reg.get('acreedor'),req=True) }}
+<div><label for="categoria_id">Categoría</label><select id="categoria_id" name="categoria_id"><option value="">Sin categoría</option>{% for c in cats %}<option value="{{ c.id }}" {{ 'selected' if reg.get('categoria_id')|string == c.id|string }}>{{ c.nombre }}</option>{% endfor %}</select>
+<span class="hint">¿Necesitás otra? <a href="{{ url_for('deudas_categorias') }}">Creá tus categorías</a>.</span></div>
+<div><label for="ambito">Tipo de deuda</label><select id="ambito" name="ambito"><option value="negocio" {{ 'selected' if reg.get('ambito')!='personal' }}>Del negocio (AP NAILS STUDIO)</option><option value="personal" {{ 'selected' if reg.get('ambito')=='personal' }}>Personal</option></select></div>
+<div class="span2"><label for="descripcion">Descripción</label><textarea id="descripcion" name="descripcion" rows="2">{{ reg.get('descripcion') or '' }}</textarea></div>
+{{ m.field('Valor total de la deuda ($)','total',reg.get('total'),'number',hint='Si lo dejás vacío se calcula: cuotas × valor de cuota.') }}
+{{ m.field('Cantidad total de cuotas','cuotas_total',reg.get('cuotas_total'),'number',req=True,step='1') }}
+{{ m.field('Valor de cada cuota ($)','valor_cuota',reg.get('valor_cuota'),'number',hint='Si lo dejás vacío se calcula: total ÷ cuotas.') }}
+{% if not did %}{{ m.field('Cuotas que ya pagué antes de cargarla','cuotas_pagadas',reg.get('cuotas_pagadas') or 0,'number',step='1',hint='Quedan como pagadas «previas»: no figuran en el flujo de dinero de ahora.') }}
+{% else %}<div><label>Cuotas pagadas / pendientes</label><input value="{{ pagadas }} pagadas · {{ reg.get('cuotas_total')|int - pagadas if reg.get('cuotas_total') else '' }} pendientes" disabled><span class="hint">Se actualizan solas al registrar o corregir pagos en cada cuota.</span></div>{% endif %}
+{{ m.field('Fecha de inicio','fecha_inicio',reg.get('fecha_inicio'),'date') }}
+{{ m.field('Fecha del próximo vencimiento','proximo_venc',reg.get('proximo_venc'),'date',hint='Vence la primera cuota pendiente; las demás se programan mes a mes.' ~ (' Hoy: ' ~ (prox_actual|fecha) if did and prox_actual else '')) }}
+<div class="span2"><label for="observaciones">Observaciones</label><textarea id="observaciones" name="observaciones" rows="2">{{ reg.get('observaciones') or '' }}</textarea></div>
+
+<div class="span2 card" id="box-trat" style="margin:0;background:var(--champ-l)"><h3>¿Cómo se relaciona con tus Gastos?</h3>
+<p class="small muted">Para que el mismo dinero no se cuente dos veces. Una deuda personal nunca crea gastos del negocio.</p>
+{% for k,l in tratamientos.items() %}<label class="chk"><input type="radio" name="tratamiento" value="{{ k }}" {{ 'checked' if (reg.get('tratamiento') or 'sin_gasto') == k }}> <span>{{ l }}</span></label>{% endfor %}
+<div id="box-gasto-link" style="margin-top:10px"><label for="gasto_id">Gasto ya cargado en Gastos</label><select id="gasto_id" name="gasto_id"><option value="">— Elegir —</option>{% for g in gastos %}<option value="{{ g.id }}" {{ 'selected' if reg.get('gasto_id')|string == g.id|string }}>{{ g.fecha|fecha }} · {{ g.descripcion }} · {{ g.importe|ars }}</option>{% endfor %}</select>
+<span class="hint">Los pagos de cuotas se vincularán a ese gasto y no se volverán a contar.</span></div>
+<div id="box-gasto-cat" style="margin-top:10px"><label for="gasto_categoria">Categoría del gasto que se creará con cada pago</label><select id="gasto_categoria" name="gasto_categoria">{% for c in gcats %}<option {{ 'selected' if (reg.get('gasto_categoria') or 'Otros') == c }}>{{ c }}</option>{% endfor %}</select></div></div>
+<div class="span2 row"><button class="btn gold">Guardar</button><a class="btn ghost" href="{{ url_for('deuda_detalle', did=did) if did else url_for('deudas') }}">Cancelar</a></div>
+</form>{% endblock %}

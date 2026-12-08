@@ -1,0 +1,19 @@
+{% extends 'base.html' %}{% import '_m.html' as m with context %}{% block title %}Cuotas{% endblock %}
+{% block content %}
+<div class="head"><h1>Cuotas de todas las deudas</h1><a class="btn ghost sm" href="{{ url_for('deudas') }}">Volver a deudas</a></div>
+{{ m.help('Todas tus cuotas juntas, ordenadas por vencimiento. <b>Rojo</b> = vencida sin pagar. <b>Amarillo</b> = vence dentro de los próximos ' ~ aviso ~ ' días.') }}
+<form class="filters card" method="get">
+<div><label for="texto">Nombre de la deuda</label><input id="texto" name="texto" value="{{ f.texto }}"></div>
+<div><label for="persona">Persona o empresa</label><input id="persona" name="persona" value="{{ f.persona }}"></div>
+<div><label for="categoria">Categoría</label><select id="categoria" name="categoria"><option value="">Todas</option><option value="sin" {{ 'selected' if f.categoria=='sin' }}>Sin categoría</option>{% for c in cats %}<option value="{{ c.id }}" {{ 'selected' if f.categoria|string == c.id|string }}>{{ c.nombre }}</option>{% endfor %}</select></div>
+<div><label for="ambito">Tipo</label><select id="ambito" name="ambito"><option value="">Todas</option><option value="negocio" {{ 'selected' if f.ambito=='negocio' }}>Del negocio</option><option value="personal" {{ 'selected' if f.ambito=='personal' }}>Personales</option></select></div>
+<div><label for="estado">Estado</label><select id="estado" name="estado"><option value="">Todas</option><option value="pendientes" {{ 'selected' if f.estado=='pendientes' }}>Pendientes</option><option value="pagadas" {{ 'selected' if f.estado=='pagadas' }}>Pagadas</option><option value="vencidas" {{ 'selected' if f.estado=='vencidas' }}>Vencidas</option><option value="proximas" {{ 'selected' if f.estado=='proximas' }}>Próximos vencimientos</option></select></div>
+<button class="btn sm">Filtrar</button></form>
+<div class="card tw">{% if rows %}<table class="stack"><thead><tr><th>Vence</th><th>Deuda</th><th>Cuota</th><th class="num">Importe</th><th>Estado</th><th></th></tr></thead><tbody>
+{% for c in rows %}<tr class="{{ 'row-venc' if c.st=='vencida' else ('row-prox' if c.st=='proxima') }}">
+<td data-l="Vence">{{ c.vencimiento|fecha }}</td><td data-l="Deuda"><a href="{{ url_for('deuda_detalle', did=c.deuda_id) }}">{{ c.dnombre }}</a><div class="small muted">{{ c.acreedor }}{% if c.cat_nombre %} · {{ c.cat_nombre }}{% endif %}</div></td>
+<td data-l="Cuota">{{ c.numero }}/{{ c.cuotas_total }}</td><td data-l="Importe" class="num">{{ c.importe|ars }}</td>
+<td data-l="Estado">{% if c.st=='pagada' %}<span class="badge b-real">Pagada {{ c.pagada_en|fecha if c.pagada_en }}</span>{% elif c.st=='vencida' %}<span class="badge b-pend">Vencida</span>{% elif c.st=='proxima' %}<span class="badge b-est">Vence pronto</span>{% else %}<span class="badge b-info">Pendiente</span>{% endif %}</td>
+<td class="acts nowrap">{% if c.st != 'pagada' %}<a class="btn gold sm" href="{{ url_for('cuota_pagar', cid=c.id) }}">Registrar pago</a>{% endif %}</td></tr>{% endfor %}</tbody>
+<tfoot><tr><td colspan="3">Total del listado</td><td class="num">{{ tot|ars }}</td><td colspan="2"></td></tr></tfoot></table>
+{% else %}<div class="empty">No hay cuotas con estos filtros.</div>{% endif %}</div>{% endblock %}

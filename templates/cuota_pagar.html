@@ -1,0 +1,16 @@
+{% extends 'base.html' %}{% import '_m.html' as m with context %}{% block title %}Pago de cuota{% endblock %}
+{% block content %}
+<div class="head"><div><h1>{{ 'Corregir pago' if editando else 'Registrar pago' }}</h1><div class="muted">{{ d.nombre }} · cuota {{ c.numero }}/{{ d.cuotas_total }} · vence {{ c.vencimiento|fecha }} · {{ c.importe|ars }}</div></div></div>
+{{ m.help('Al guardar, la cuota pasa a <b>pagada</b>, se actualizan las cuotas pagadas, las restantes y el saldo, y queda en el historial y en el flujo de dinero.') }}
+<form method="post" class="card form two">{{ m.csrf() }}
+{{ m.field('Fecha en que pagué','fecha_pago',reg.get('fecha_pago'),'date',req=True) }}
+{{ m.field('Importe abonado ($)','importe_pagado',reg.get('importe_pagado'),'number',req=True,hint='Normalmente el valor de la cuota; cambialo si pagaste distinto (por ejemplo, con intereses).') }}
+{{ m.select('Medio de pago','medio_pago',medios,reg.get('medio_pago')) }}
+{{ m.field('Observaciones','observaciones',reg.get('observaciones')) }}
+{% if d.ambito == 'negocio' %}<div class="span2"><label for="gasto_id">Vincular a un gasto ya registrado (opcional)</label>
+<select id="gasto_id" name="gasto_id"><option value="">No vincular</option>{% for g in gastos %}<option value="{{ g.id }}" {{ 'selected' if reg.get('gasto_id')|string == g.id|string }}>{{ g.fecha|fecha }} · {{ g.descripcion }} · {{ g.importe|ars }}</option>{% endfor %}</select>
+<span class="hint">Si la compra ya está en Gastos, vinculala: el pago se anota en el flujo de dinero pero <b>no se vuelve a contar como gasto</b>.
+{% if d.tratamiento == 'registrar_cuotas' %}Si no vinculás nada, este pago se registrará como un gasto nuevo en Gastos («{{ d.gasto_categoria or 'Otros' }}').{% endif %}</span></div>
+{% else %}<p class="span2 muted small">Es una deuda personal: el pago queda en el flujo de dinero pero no se registra como gasto del negocio.</p>{% endif %}
+<div class="span2 row"><button class="btn gold">{{ 'Guardar corrección' if editando else 'Registrar pago' }}</button><a class="btn ghost" href="{{ url_for('deuda_detalle', did=d.id) }}">Cancelar</a></div>
+</form>{% endblock %}

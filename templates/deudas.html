@@ -1,0 +1,49 @@
+{% extends 'base.html' %}{% import '_m.html' as m with context %}{% block title %}Deudas y cuotas{% endblock %}
+{% block content %}
+<div class="head"><h1>Deudas y cuotas</h1>
+<div class="row"><a class="btn gold" href="{{ url_for('deuda_nueva') }}">{{ m.icon('plus') }}Nueva deuda</a></div></div>
+{{ m.help('Controlá todo lo que debés, del negocio y personal. Cada deuda tiene su listado de cuotas y <b>una cuota solo pasa a «pagada» cuando vos registrás el pago</b>, aunque haya pasado su vencimiento.') }}
+<div class="tabs">
+<a href="{{ url_for('deudas') }}" class="on">Deudas</a><a href="{{ url_for('deudas_cuotas', estado='pendientes') }}">Cuotas</a>
+<a href="{{ url_for('deudas_categorias') }}">Categorías</a><a href="{{ url_for('deudas_flujo') }}">Flujo de dinero</a>
+<a href="{{ url_for('deudas_exportar') }}">CSV</a></div>
+<div class="tabs">{% for k,l in [('','Todas'),('negocio','Del negocio'),('personal','Personales')] %}<a href="{{ url_for('deudas', ambito=k) }}" class="{{ 'on' if f.ambito == k }}">{{ l }}</a>{% endfor %}</div>
+
+{% if res.venc %}<div class="flash error"><b>{{ res.venc }} cuota(s) vencida(s)</b> sin pagar. <a href="{{ url_for('deudas_cuotas', estado='vencidas', ambito=f.ambito) }}">Verlas</a></div>{% endif %}
+{% if res.prox %}<div class="flash info"><b>{{ res.prox }} cuota(s) vencen en los próximos {{ aviso }} días.</b> <a href="{{ url_for('deudas_cuotas', estado='proximas', ambito=f.ambito) }}">Verlas</a></div>{% endif %}
+
+<div class="grid kpis">
+<div class="kpi"><div class="l">Total de deudas</div><div class="v">{{ res.n }}</div><div class="s">{{ res.saldadas }} saldada(s)</div></div>
+<div class="kpi"><div class="l">Dinero adeudado</div><div class="v">{{ res.adeudado|ars }}</div><div class="s">suma de todas las cuotas</div></div>
+<div class="kpi"><div class="l">Dinero pagado</div><div class="v">{{ res.pagado|ars }}</div></div>
+<div class="kpi gold"><div class="l">Saldo pendiente</div><div class="v">{{ res.saldo|ars }}</div><div class="s">lo que todavía debés</div></div>
+<div class="kpi"><div class="l">Cuotas pendientes</div><div class="v">{{ res.cuotas_pend }}</div></div>
+<div class="kpi"><div class="l">Próximas a vencer</div><div class="v {{ 'warn' if res.prox }}">{{ res.prox }}</div>
+ <div class="s"><form method="post" action="{{ url_for('deudas_aviso') }}" class="inline">{{ m.csrf() }}en <input name="dias" type="number" min="1" max="90" value="{{ aviso }}" style="width:58px;min-height:30px;padding:2px 6px;display:inline"> días <button class="btn-icon" style="width:28px;height:28px" aria-label="Guardar">{{ m.icon('check') }}</button></form></div></div>
+<div class="kpi"><div class="l">Cuotas vencidas</div><div class="v {{ 'err' if res.venc }}">{{ res.venc }}</div></div></div>
+
+<form class="filters card" method="get" style="margin-top:16px"><input type="hidden" name="ambito" value="{{ f.ambito }}">
+<div><label for="texto">Nombre de la deuda</label><input id="texto" name="texto" value="{{ f.texto }}"></div>
+<div><label for="persona">Persona o empresa</label><input id="persona" name="persona" value="{{ f.persona }}"></div>
+<div><label for="categoria">Categoría</label><select id="categoria" name="categoria"><option value="">Todas</option><option value="sin" {{ 'selected' if f.categoria=='sin' }}>Sin categoría</option>{% for c in cats %}<option value="{{ c.id }}" {{ 'selected' if f.categoria|string == c.id|string }}>{{ c.nombre }}</option>{% endfor %}</select></div>
+<div><label for="estado">Mostrar</label><select id="estado" name="estado"><option value="">Todas</option>
+<option value="pendientes" {{ 'selected' if f.estado=='pendientes' }}>Con cuotas pendientes</option><option value="pagadas" {{ 'selected' if f.estado=='pagadas' }}>Totalmente pagadas</option>
+<option value="vencidas" {{ 'selected' if f.estado=='vencidas' }}>Con cuotas vencidas</option><option value="proximas" {{ 'selected' if f.estado=='proximas' }}>Con próximos vencimientos</option></select></div>
+<button class="btn sm">Filtrar</button><a class="btn ghost sm" href="{{ url_for('deudas', ambito=f.ambito) }}">Limpiar</a></form>
+
+{% for d in lista %}<div class="card {{ 'deuda-venc' if d.n_venc }}">
+<div class="head" style="margin-bottom:6px"><div><h3 style="margin:0"><a href="{{ url_for('deuda_detalle', did=d.id) }}">{{ d.nombre }}</a></h3>
+<div class="muted small">Le debo a <b>{{ d.acreedor }}</b></div></div>
+<div class="row"><span class="badge b-info">{{ 'Negocio' if d.ambito=='negocio' else 'Personal' }}</span>
+<span class="badge b-info">{{ d.cat_nombre or ('Sin categoría' ~ (' (antes: ' ~ d.categoria_previa ~ ')' if d.categoria_previa else '')) }}</span>
+{% if d.saldada %}<span class="badge b-real">Saldada</span>{% endif %}{% if d.n_venc %}<span class="badge b-pend">{{ d.n_venc }} vencida(s)</span>{% endif %}{% if d.n_prox %}<span class="badge b-est">{{ d.n_prox }} por vencer</span>{% endif %}</div></div>
+<div class="hbar" title="{{ d.n_pagadas }} de {{ d.n_cuotas }} cuotas"><span style="width:{{ (d.n_pagadas / d.n_cuotas * 100)|round }}%"></span></div>
+<div class="grid cols3" style="margin-top:10px;grid-template-columns:repeat(2,1fr)">
+<div><span class="small muted">Cuotas</span><br><b>{{ d.n_pagadas }} pagada(s)</b> · {{ d.n_pend }} pendiente(s) de {{ d.n_cuotas }}</div>
+<div><span class="small muted">Saldo pendiente</span><br><b>{{ d.saldo|ars }}</b> <span class="small muted">de {{ d.suma_cuotas|ars }}</span></div>
+<div><span class="small muted">Valor de cuota</span><br>{{ d.valor_cuota|ars }}</div>
+<div><span class="small muted">Próximo vencimiento</span><br>{{ d.prox_venc|fecha if d.prox_venc else '—' }}</div></div>
+<div class="row" style="margin-top:10px"><a class="btn sm" href="{{ url_for('deuda_detalle', did=d.id) }}">Ver cuotas</a>
+{{ m.editbtn(url_for('deuda_editar', did=d.id)) }}{{ m.del(url_for('deuda_eliminar', did=d.id), '¿Eliminar la deuda «' ~ d.nombre ~ '» con todas sus cuotas y su historial? Los gastos ya cargados en Gastos no se borran.') }}</div></div>
+{% else %}<div class="card empty">{% if hay_deudas %}Ninguna deuda coincide con los filtros.{% else %}Todavía no cargaste deudas. Empezá con «Nueva deuda» (podés crear antes tus propias categorías).{% endif %}</div>{% endfor %}
+{% endblock %}

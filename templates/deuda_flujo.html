@@ -1,0 +1,16 @@
+{% extends 'base.html' %}{% import '_m.html' as m with context %}{% block title %}Flujo de dinero de deudas{% endblock %}
+{% block content %}
+<div class="head"><h1>Flujo de dinero de deudas</h1><a class="btn ghost sm" href="{{ url_for('deudas') }}">Volver a deudas</a></div>
+{{ m.help('Todo el dinero que <b>salió</b> pagando cuotas. La columna «Tratamiento» te dice si el pago se cuenta como gasto o no: <b>los pagos vinculados a una compra ya registrada en Gastos no se vuelven a contar</b>. Las cuotas que ya figuraban pagadas al cargar la deuda no aparecen acá.') }}
+<form class="filters" method="get"><div><label for="desde">Desde</label><input type="date" id="desde" name="desde" value="{{ desde.isoformat() }}"></div>
+<div><label for="hasta">Hasta</label><input type="date" id="hasta" name="hasta" value="{{ hasta.isoformat() }}"></div>
+<div><label for="ambito">Tipo</label><select id="ambito" name="ambito"><option value="">Todas</option><option value="negocio" {{ 'selected' if ambito=='negocio' }}>Del negocio</option><option value="personal" {{ 'selected' if ambito=='personal' }}>Personales</option></select></div><button class="btn sm">Filtrar</button></form>
+<div class="grid kpis"><div class="kpi gold"><div class="l">Dinero pagado</div><div class="v">{{ t.total|ars }}</div><div class="s">salida de dinero en el período</div></div>
+<div class="kpi"><div class="l">Registrado como gasto</div><div class="v">{{ t.nuevo|ars }}</div><div class="s">se creó un gasto nuevo</div></div>
+<div class="kpi"><div class="l">Vinculado a un gasto</div><div class="v">{{ t.vinculado|ars }}</div><div class="s">ya contado, no se repite</div></div>
+<div class="kpi"><div class="l">No es gasto</div><div class="v">{{ t.sin|ars }}</div><div class="s">solo flujo de dinero</div></div></div>
+<div class="card tw" style="margin-top:16px">{% if rows %}<table class="stack"><thead><tr><th>Fecha</th><th>Deuda</th><th>Tipo</th><th class="num">Importe</th><th>Medio</th><th>Tratamiento</th></tr></thead><tbody>
+{% for r in rows %}<tr><td data-l="Fecha">{{ r.pagada_en|fecha }}</td><td data-l="Deuda"><a href="{{ url_for('deuda_detalle', did=r.deuda_id) }}">{{ r.dnombre }}</a> <span class="small muted">cuota {{ r.numero }}/{{ r.cuotas_total }}</span><div class="small muted">{{ r.acreedor }}</div></td>
+<td data-l="Tipo">{{ 'Negocio' if r.ambito=='negocio' else 'Personal' }}</td><td data-l="Importe" class="num">{{ r.importe_pagado|ars }}</td><td data-l="Medio">{{ r.medio_pago or '—' }}</td>
+<td data-l="Tratamiento">{% if r.trat=='vinculado' %}<span class="badge b-real">Vinculado al gasto «{{ r.gdesc }}»: no se cuenta de nuevo</span>{% elif r.trat=='nuevo' %}<span class="badge b-est">Registrado como gasto</span>{% else %}<span class="badge b-info">No es gasto</span>{% endif %}</td></tr>{% endfor %}</tbody></table>
+{% else %}<div class="empty">No hay pagos de cuotas en este período.</div>{% endif %}</div>{% endblock %}

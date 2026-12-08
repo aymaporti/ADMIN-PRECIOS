@@ -1,0 +1,29 @@
+{% extends 'base.html' %}{% import '_m.html' as m with context %}{% block title %}Gastos generales{% endblock %}
+{% block content %}
+<div class="head"><h1>Gastos generales y costos fijos</h1></div>
+{{ m.help('Cargá lo que cuesta <b>por mes</b> mantener el estudio abierto (alquiler, luz, agua, internet…). Sirven para <u>calcular precios</u>: se reparten entre tus servicios. <b>No se suman a tus gastos reales</b> ni a los informes (eso sale de la sección Gastos), así que nada se cuenta dos veces. Ejemplo ilustrativo: «Alquiler — $X por mes».') }}
+<div class="grid kpis" style="grid-template-columns:repeat(2,1fr)"><div class="kpi gold"><div class="l">Total mensual</div><div class="v">{{ gg.total|ars }}</div><div class="s">{{ gg.n }} concepto(s){% if gg.hay_estimados %} · incluye estimados{% endif %}</div></div>
+<div class="kpi"><div class="l">Fijos reales cargados en {{ mes_real }}</div><div class="v">{{ real|ars }}</div><div class="s">solo para que compares con tu estimación</div></div></div>
+<div class="card tw" style="margin-top:14px">{% if rows %}<table class="stack"><thead><tr><th>Concepto</th><th class="num">Importe mensual</th><th>Dato</th><th></th></tr></thead><tbody>
+{% for r in rows %}<tr><td data-l="Concepto">{{ r.concepto }}{% if r.observaciones %}<div class="small muted">{{ r.observaciones }}</div>{% endif %}</td><td data-l="Importe" class="num">{{ r.importe_mensual|ars }}</td><td data-l="Dato">{{ m.estado('est' if r.estimado else 'real') }}</td>
+<td class="acts nowrap"><details><summary class="btn-icon" title="Editar">{{ m.icon('edit') }}</summary>
+<form method="post" action="{{ url_for('general_save', gid=r.id) }}" class="form" style="min-width:240px;margin-top:8px;text-align:left">{{ m.csrf() }}
+{{ m.field('Concepto','concepto',r.concepto) }}{{ m.field('Importe mensual ($)','importe_mensual',r.importe_mensual,'number') }}{{ m.field('Observaciones','observaciones',r.observaciones) }}
+<label class="chk"><input type="checkbox" name="estimado" value="1" {{ 'checked' if r.estimado }}> Es un monto estimado</label><button class="btn sm">Guardar</button></form></details>
+{{ m.del(url_for('general_del', gid=r.id), '¿Eliminar este gasto general?') }}</td></tr>{% endfor %}</tbody></table>
+{% else %}<div class="empty">Todavía no cargaste gastos generales.</div>{% endif %}</div>
+<div class="card"><h3>Agregar concepto</h3><form method="post" action="{{ url_for('general_save') }}" class="form two">{{ m.csrf() }}
+{{ m.field('Concepto','concepto','',req=True,ph='Alquiler, Electricidad, Agua, Internet, Limpieza…') }}{{ m.field('Importe mensual ($)','importe_mensual','','number',req=True) }}
+{{ m.field('Observaciones','observaciones','') }}<label class="chk" style="align-self:end"><input type="checkbox" name="estimado" value="1" checked> Es un monto estimado</label>
+<div class="span2"><button class="btn gold">{{ m.icon('plus') }}Agregar</button></div></form></div>
+
+<div class="card"><h3>¿Cómo se reparten entre los servicios?</h3>
+<form method="post" action="{{ url_for('general_criterio') }}" class="form">{{ m.csrf() }}
+<label class="chk"><input type="radio" name="gg_criterio" value="horas" {{ 'checked' if gg.criterio=='horas' }}> <span><b>Por horas de atención</b> (recomendado). Total del mes ÷ tus horas efectivas = costo por hora; cada servicio paga según lo que dura.</span></label>
+<label class="chk"><input type="radio" name="gg_criterio" value="servicios" {{ 'checked' if gg.criterio=='servicios' }}> <span><b>Igual para todos los servicios.</b> Total del mes ÷ cantidad de servicios que hacés por mes.</span></label>
+<div style="margin-left:26px;max-width:260px">{{ m.field('Servicios por mes','gg_servicios_mes',gg.servicios_mes,'number',hint='Solo para este criterio.') }}</div>
+<label class="chk"><input type="radio" name="gg_criterio" value="manual" {{ 'checked' if gg.criterio=='manual' }}> <span><b>Manual.</b> Cargás el monto a mano en cada servicio.</span></label>
+<div><button class="btn sm">Guardar criterio</button></div></form></div>
+<div class="card"><h3>Resultado: gasto general por servicio</h3><table><tbody>
+{% for x in reparto %}<tr><td>{{ x.s.nombre }}<div class="small muted">{{ x.m[1] }}</div></td><td class="num">{{ x.m[0]|ars if x.m[0] is not none else 'Pendiente' }}</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}
