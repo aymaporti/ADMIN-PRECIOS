@@ -88,4 +88,54 @@
     document.querySelectorAll("input[name=tratamiento]").forEach(function (r) { r.addEventListener("change", tt); });
     tt();
   }
+
+  // Compra con varios productos: líneas, subtotales y total automáticos
+  var cont = document.getElementById("lineas");
+  if (cont) {
+    var tpl = document.getElementById("tpl-linea");
+    var fmt = function (n) { return "$ " + n.toLocaleString("es-AR", { maximumFractionDigits: 2 }); };
+    var val = function (el) { var v = parseFloat(el.value); return isFinite(v) ? v : 0; };
+    var recalcular = function () {
+      var total = 0, inv = 0;
+      cont.querySelectorAll("[data-linea]").forEach(function (ln) {
+        var sub = Math.round(val(ln.querySelector("[data-precio]")) * val(ln.querySelector("[data-cant]")) * 100) / 100;
+        ln.querySelector("[data-sub]").textContent = fmt(sub);
+        total += sub;
+        if (ln.querySelector("[data-insumo]").value) inv += sub;
+      });
+      document.getElementById("total-general").textContent = fmt(total);
+      document.getElementById("total-split").textContent =
+        "A inventario: " + fmt(inv) + " · Gasto directo: " + fmt(total - inv);
+    };
+    var estadoInsumo = function (ln) {
+      var sel = ln.querySelector("[data-insumo]"), box = ln.querySelector("[data-factor-box]");
+      var op = sel.options[sel.selectedIndex];
+      box.hidden = !sel.value;
+      ln.querySelector("[data-unidad-txt]").textContent = sel.value ? "(en " + op.getAttribute("data-unidad") + ")" : "";
+      var cat = ln.querySelector("[name=it_categoria]");
+      if (sel.value) { for (var i = 0; i < cat.options.length; i++) { if (cat.options[i].value === "Materiales") cat.value = "Materiales"; } }
+    };
+    cont.querySelectorAll("[data-linea]").forEach(estadoInsumo);
+    cont.addEventListener("input", recalcular);
+    cont.addEventListener("change", function (e) {
+      if (e.target.matches("[data-insumo]")) estadoInsumo(e.target.closest("[data-linea]"));
+      recalcular();
+    });
+    cont.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-quitar]");
+      if (!b) return;
+      var ln = b.closest("[data-linea]");
+      if (cont.querySelectorAll("[data-linea]").length > 1) { ln.remove(); }
+      else { ln.querySelectorAll("input:not([name=it_factor])").forEach(function (x) { x.value = ""; });
+        ln.querySelectorAll("select").forEach(function (x) { x.selectedIndex = 0; }); estadoInsumo(ln); }
+      recalcular();
+    });
+    document.getElementById("add-linea").addEventListener("click", function () {
+      cont.appendChild(tpl.content.cloneNode(true));
+      var ult = cont.querySelectorAll("[data-linea]"); ult = ult[ult.length - 1];
+      var nom = ult.querySelector("[name=it_nombre]"); if (nom) nom.focus();
+      recalcular();
+    });
+    recalcular();
+  }
 })();

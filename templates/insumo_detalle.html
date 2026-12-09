@@ -24,7 +24,7 @@
 {% if grafico|length > 1 %}<p class="small muted">Costo por {{ ins.unidad }} en cada compra:</p>
 <div class="chart" style="height:110px">{% for c in grafico %}<div class="c" title="{{ c.fecha|fecha }}: {{ c.costo_unitario|ars(2) }}"><div class="bars"><div class="bar bi" style="height:{{ (c.costo_unitario / mx * 100)|round }}%;max-width:28px;width:70%"></div></div><div class="e">{{ c.fecha[5:7] }}/{{ c.fecha[2:4] }}</div></div>{% endfor %}</div>{% endif %}
 {% if hist %}<div class="tw"><table class="stack"><thead><tr><th>Fecha</th><th class="num">Precio</th><th class="num">Cantidad</th><th class="num">Costo/{{ ins.unidad }}</th><th class="num">Variación</th><th></th></tr></thead><tbody>
-{% for c in hist %}<tr><td data-l="Fecha">{{ c.fecha|fecha }}{% if c.proveedor %}<div class="small muted">{{ c.proveedor }}</div>{% endif %}</td>
+{% for c in hist %}<tr><td data-l="Fecha">{{ c.fecha|fecha }}{% if c.proveedor %}<div class="small muted">{{ c.proveedor }}</div>{% endif %}{% if c.gc_id %}<div class="small"><a href="{{ url_for('compra_detalle', gcid=c.gc_id) }}">Parte de una compra con varios productos</a></div>{% endif %}</td>
 <td data-l="Precio" class="num">{{ c.precio_total|ars }}</td><td data-l="Cantidad" class="num">{{ c.cantidad|n }} {{ c.unidad }}</td>
 <td data-l="Costo/{{ ins.unidad }}" class="num">{{ c.costo_unitario|ars(2) }}</td>
 <td data-l="Variación" class="num">{% if c.var is none %}—{% else %}<span class="{{ 'err' if c.var > 0 else 'ok' }}">{{ '+' if c.var > 0 }}{{ c.var|n(1) }}%</span>{% endif %}</td>

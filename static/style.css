@@ -137,3 +137,22 @@ dialog::backdrop{background:rgba(20,15,10,.5)}
 .deuda-venc{border-color:#e3b8b2}
 .card h3 a{text-decoration:none}
 @media(max-width:699px){table.stack tr.row-venc{background:#fbeceb}table.stack tr.row-prox{background:#fdf5e1}}
+
+/* Compras con varios productos */
+.lineas{display:grid;gap:12px}
+.linea{display:grid;gap:10px;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--champ-l)}
+.linea .w-nom,.linea .w-cat,.linea .w-ins,.linea .w-fac{grid-column:1/-1}
+.linea .w-del{display:flex;align-items:flex-end;justify-content:flex-end}
+.linea .sub{display:flex;align-items:center;min-height:44px;font-weight:700;font-size:1.02rem;padding:0 4px}
+.linea [hidden]{display:none}
+@media(min-width:900px){
+  .linea{grid-template-columns:2fr 1.3fr 1.7fr 1fr 1fr 1.1fr auto;align-items:end}
+  .linea .w-nom,.linea .w-cat,.linea .w-ins{grid-column:auto}
+  .linea .w-fac{grid-column:1/-1}
+}
+.totalbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;background:var(--black);color:var(--champ);border-radius:var(--r);padding:14px 18px;margin:14px 0}
+.totalbar .l{font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;color:var(--gold-l)}
+.totalbar .v{font-family:"Cormorant Garamond",Georgia,serif;font-size:2rem;font-weight:600}
+.totalbar .small{color:#d9ccbb}
+
+.linkbtn{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:8px;min-height:0;width:auto}

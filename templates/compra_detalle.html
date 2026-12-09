@@ -1,0 +1,17 @@
+{% extends 'base.html' %}{% import '_m.html' as m with context %}{% block title %}Compra{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Compra del {{ gc.fecha|fecha }}</h1><div class="muted">{{ gc.proveedor or 'Sin proveedor' }} · {{ gc.medio_pago or 'Medio de pago sin indicar' }}</div></div>
+<div class="row"><a class="btn ghost sm" href="{{ url_for('compra_form', gcid=gc.id) }}">{{ m.icon('edit') }}Editar</a><a class="btn ghost sm" href="{{ url_for('gastos') }}">Volver</a></div></div>
+{% if gc.observaciones %}<p class="muted">{{ gc.observaciones }}</p>{% endif %}
+<div class="grid kpis" style="grid-template-columns:repeat(3,1fr);margin-bottom:14px">
+<div class="kpi gold"><div class="l">Total</div><div class="v">{{ total|ars }}</div></div>
+<div class="kpi"><div class="l">A inventario</div><div class="v">{{ a_inv|ars }}</div></div>
+<div class="kpi"><div class="l">Gasto directo</div><div class="v">{{ a_gasto|ars }}</div></div></div>
+<div class="card tw"><table class="stack"><thead><tr><th>Producto</th><th>Categoría</th><th>Destino</th><th class="num">Precio unit.</th><th class="num">Cantidad</th><th class="num">Subtotal</th></tr></thead><tbody>
+{% for l in lineas %}<tr><td data-l="Producto">{{ l.nombre }}</td><td data-l="Categoría">{{ l.categoria or '—' }}</td>
+<td data-l="Destino">{% if l.insumo_id %}<a href="{{ url_for('insumo_detalle', iid=l.insumo_id) }}">Inventario: {{ l.insumo_nombre }}</a>{% if l.factor != 1 %}<div class="small muted">Suma {{ (l.cantidad * l.factor)|n }} {{ l.insumo_unidad }} al stock</div>{% endif %}{% else %}Gasto{% endif %}</td>
+<td data-l="Precio unit." class="num">{{ l.precio_unit|ars(2) }}</td><td data-l="Cantidad" class="num">{{ l.cantidad|n }}</td><td data-l="Subtotal" class="num">{{ l.subtotal|ars }}</td></tr>{% endfor %}</tbody>
+<tfoot><tr><td colspan="5">Total general</td><td class="num">{{ total|ars }}</td></tr></tfoot></table></div>
+{{ m.help('Lo que va a <b>inventario</b> está en «Compras inventario» (pesa en la ganancia cuando se usa el material). Lo que es <b>gasto directo</b> está en Gastos como variable. En total se cuenta una sola vez.') }}
+<div class="row">{{ m.del(url_for('compra_eliminar', gcid=gc.id), '¿Eliminar toda la compra? Se resta del stock lo que se había sumado y se quitan sus gastos.', 'Eliminar compra') }}<span class="small muted">Eliminar la compra completa</span></div>
+{% endblock %}

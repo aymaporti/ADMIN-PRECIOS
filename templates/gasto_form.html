@@ -1,7 +1,7 @@
 {% extends 'base.html' %}{% import '_m.html' as m with context %}{% block title %}{{ 'Editar' if gid else 'Nuevo' }} gasto{% endblock %}
 {% block content %}
 <div class="head"><h1>{{ 'Editar gasto' if gid else 'Nuevo gasto' }}</h1></div>
-{{ m.help('Ejemplo ilustrativo: «Internet de diciembre», categoría Internet, tipo Fijo. <b>Si es una compra de materiales para el inventario, cargala desde Inventario</b> (así suma al stock y no se duplica).') }}
+{{ m.help('Ejemplo ilustrativo: «Internet de diciembre», categoría Internet, tipo Fijo. <b>Si compraste productos (uno o varios), usá «Nueva compra»</b>: calcula el total y, si son insumos, suma al stock sin duplicar el gasto.') }}
 <form method="post" class="card form two">{{ m.csrf() }}
 {{ m.field('Fecha','fecha',reg.get('fecha'),'date',req=True) }}
 {{ m.field('Descripción','descripcion',reg.get('descripcion'),req=True,hint='Qué fue el gasto.') }}

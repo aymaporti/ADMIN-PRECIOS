@@ -40,3 +40,12 @@ python -m pytest tests        # pruebas automáticas (necesita pytest)
 - Relación con Gastos (para no contar dos veces): *ya registrado* (el pago se vincula al gasto y no suma), *registrar cuotas como gasto*
   (cada pago crea un gasto) o *no es gasto* (préstamos, deudas personales). Una deuda personal nunca crea gastos.
 - Al actualizar una instalación existente, las tablas nuevas se crean solas y tus datos no se tocan.
+
+## Compras con varios productos (Gastos → Nueva compra)
+
+- Una compra lleva fecha, proveedor, medio de pago y una o más líneas: producto, categoría, precio por unidad, cantidad y subtotal (= precio × cantidad). El total general es la suma de los subtotales y lo recalcula el servidor.
+- Línea vinculada a un insumo: suma al stock y actualiza el costo (como una compra hecha desde Inventario). Si el insumo se mide distinto de lo que se compra, se indica cuánto suma al stock cada unidad (ej. 2 frascos de 15 ml → 30 ml).
+- Línea no vinculada: se registra como gasto variable (una fila por categoría).
+- Una sola contabilización: lo de inventario queda como «Compra de inventario» (no resta ganancia hasta que se usa el material) y el resto como gasto; la suma de ambos es el total de la compra.
+- Editar o eliminar la compra revierte stock y gastos y los vuelve a registrar; corregir/borrar una compra desde el historial del insumo mantiene la línea al día.
+- Tablas nuevas: `gasto_compras` y `gasto_items` (se crean solas en bases existentes; no se toca ningún dato). Exportación: `/exportar/compras_detalle.csv`.

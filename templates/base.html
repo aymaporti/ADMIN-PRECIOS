@@ -14,7 +14,7 @@
 {% set nav = [
  ('inicio','Inicio','home',['inicio']),
  ('ingresos','Ingresos','up',['ingresos','ingreso_form']),
- ('gastos','Gastos','card',['gastos','gasto_form']),
+ ('gastos','Gastos','card',['gastos','gasto_form','compra_form','compra_detalle']),
  ('inventario','Inventario','box',['inventario','insumo_form','insumo_detalle']),
  ('consumo','Consumo de materiales','drop',['consumo']),
  ('servicios','Servicios y costos','star',['servicios','servicio_form']),
@@ -28,7 +28,7 @@
 <nav class="side" aria-label="Menú principal">
   <div class="brand">{{ cfg.get('studio_nombre') or 'AP NAILS STUDIO' }}<small>AP ADMIN</small></div>
   {% for ep,lbl,ic,eps in nav %}<a href="{{ url_for(ep) }}" class="{{ 'on' if endpoint in eps }}">{{ m.icon(ic) }}{{ lbl }}</a>{% endfor %}
-  <form method="post" action="{{ url_for('logout') }}">{{ m.csrf() }}<a href="#" onclick="this.parentNode.submit();return false" style="color:#b9ac9c">{{ m.icon('out') }}Cerrar sesión</a></form>
+  <form method="post" action="{{ url_for('logout') }}">{{ m.csrf() }}<button class="linkbtn" style="color:#b9ac9c">{{ m.icon('out') }}Cerrar sesión</button></form>
 </nav>
 <main class="main">
   {% with msgs = get_flashed_messages(with_categories=true) %}{% for c,t in msgs %}<div class="flash {{ c }}" role="status">{{ t }}</div>{% endfor %}{% endwith %}

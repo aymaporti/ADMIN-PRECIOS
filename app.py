@@ -501,6 +501,33 @@ def registrar_compra(insumo, fecha, precio, cantidad, proveedor, obs, como_gasto
     return cid
 
 
+def gc_de_gasto(gid):
+    """Compra con varios productos a la que pertenece una fila de gastos (o None)."""
+    r = q1("""SELECT gi.gc_id FROM gasto_items gi WHERE gi.gasto_id=?
+              UNION SELECT gi.gc_id FROM gasto_items gi JOIN gastos g ON g.compra_id=gi.compra_id
+              WHERE g.id=? AND g.compra_id IS NOT NULL LIMIT 1""", gid, gid)
+    return r["gc_id"] if r else None
+
+
+def item_sync_compra_editada(cid, precio, cant_stock):
+    """Si una compra de inventario forma parte de una compra con varios productos, actualiza su línea."""
+    it = q1("SELECT * FROM gasto_items WHERE compra_id=?", cid)
+    if not it:
+        return
+    cant_item = cant_stock / (it["factor"] or 1)
+    db().execute("UPDATE gasto_items SET cantidad=?, precio_unit=?, subtotal=? WHERE id=?",
+                 (cant_item, precio / cant_item, round(precio, 2), it["id"]))
+
+
+def item_quitar_compra(cid):
+    it = q1("SELECT * FROM gasto_items WHERE compra_id=?", cid)
+    if not it:
+        return
+    db().execute("DELETE FROM gasto_items WHERE id=?", (it["id"],))
+    if not q1("SELECT 1 FROM gasto_items WHERE gc_id=?", it["gc_id"]):
+        db().execute("DELETE FROM gasto_compras WHERE id=?", (it["gc_id"],))
+
+
 # ============================================================ rutas
 def register(app):
     app.jinja_env.filters.update(ars=ars, n=fmt_num, fecha=fecha_es)
@@ -725,7 +752,9 @@ def register(app):
     def gastos():
         d, h = filtros_fecha()
         cat, tipo = request.args.get("categoria", ""), request.args.get("tipo", "")
-        sql, a = "SELECT * FROM gastos WHERE fecha BETWEEN ? AND ?", [iso(d), iso(h)]
+        sql, a = ("SELECT gastos.*, COALESCE((SELECT gc_id FROM gasto_items WHERE gasto_id=gastos.id LIMIT 1),"
+                  "(SELECT gc_id FROM gasto_items WHERE compra_id=gastos.compra_id AND gastos.compra_id IS NOT NULL LIMIT 1)) gc_id "
+                  "FROM gastos WHERE fecha BETWEEN ? AND ?"), [iso(d), iso(h)]
         if cat:
             sql += " AND categoria=?"
             a.append(cat)
@@ -744,6 +773,9 @@ def register(app):
         reg = q1("SELECT * FROM gastos WHERE id=?", gid) if gid else None
         if gid and not reg:
             abort(404)
+        if reg and gc_de_gasto(gid):
+            flash("Este gasto es parte de una compra con varios productos: se edita desde la compra.", "info")
+            return redirect(url_for("compra_form", gcid=gc_de_gasto(gid)))
         if reg and reg["tipo"] == "inventario":
             flash("Las compras de inventario se corrigen desde Inventario (así no se cuentan dos veces).", "info")
             return redirect(url_for("insumo_detalle", iid=q1("SELECT insumo_id FROM compras WHERE id=?", reg["compra_id"])["insumo_id"]))
@@ -782,6 +814,9 @@ def register(app):
     @login_required
     def gasto_del(gid):
         r = q1("SELECT tipo FROM gastos WHERE id=?", gid)
+        if r and gc_de_gasto(gid):
+            flash("Este gasto es parte de una compra con varios productos. Eliminá la compra completa desde su detalle.", "error")
+            return redirect(url_for("compra_detalle", gcid=gc_de_gasto(gid)))
         if r and r["tipo"] == "inventario":
             flash("Para borrar una compra de inventario, hacelo desde el historial del insumo.", "error")
         else:
@@ -862,7 +897,8 @@ def register(app):
         ins = q1("SELECT * FROM insumos WHERE id=?", iid)
         if not ins:
             abort(404)
-        compras = q("SELECT * FROM compras WHERE insumo_id=? ORDER BY fecha DESC, id DESC", iid)
+        compras = q("SELECT c.*, (SELECT gc_id FROM gasto_items WHERE compra_id=c.id LIMIT 1) gc_id "
+                    "FROM compras c WHERE insumo_id=? ORDER BY fecha DESC, id DESC", iid)
         cron = list(reversed(compras))
         for i, c in enumerate(cron):
             c = dict(c)
@@ -918,6 +954,7 @@ def register(app):
             return redirect(url_for("insumo_detalle", iid=c["insumo_id"]))
         db().execute("UPDATE compras SET fecha=?,precio_total=?,cantidad=?,costo_unitario=? WHERE id=?",
                      (iso(fecha), precio, cant, precio / cant, cid))
+        item_sync_compra_editada(cid, precio, cant)
         db().execute("UPDATE insumos SET cantidad_disponible=cantidad_disponible+? WHERE id=?", (cant - c["cantidad"], c["insumo_id"]))
         if c["gasto_id"]:
             db().execute("UPDATE gastos SET fecha=?, importe=? WHERE id=?", (iso(fecha), precio, c["gasto_id"]))
@@ -935,6 +972,7 @@ def register(app):
         db().execute("UPDATE insumos SET cantidad_disponible=cantidad_disponible-? WHERE id=?", (c["cantidad"], c["insumo_id"]))
         if c["gasto_id"]:
             db().execute("DELETE FROM gastos WHERE id=?", (c["gasto_id"],))
+        item_quitar_compra(cid)
         db().execute("DELETE FROM compras WHERE id=?", (cid,))
         refrescar_costo_unitario(c["insumo_id"])
         db().commit()
@@ -1326,6 +1364,9 @@ def register(app):
         "gastos": "SELECT fecha,descripcion,categoria,tipo,importe,proveedor,medio_pago,observaciones FROM gastos ORDER BY fecha",
         "inventario": ("SELECT nombre,marca,categoria,unidad,cantidad_disponible,costo_unitario,cantidad_disponible*costo_unitario valor,"
                        "stock_minimo,proveedor,CASE activo WHEN 1 THEN 'activo' ELSE 'archivado' END estado FROM insumos ORDER BY nombre"),
+        "compras_detalle": ("SELECT c.id compra_n,c.fecha,c.proveedor,c.medio_pago,i.nombre producto,i.categoria,i.precio_unit,i.cantidad,"
+                            "i.subtotal,CASE WHEN i.insumo_id IS NULL THEN 'gasto' ELSE 'inventario' END destino "
+                            "FROM gasto_items i JOIN gasto_compras c ON c.id=i.gc_id ORDER BY c.fecha, c.id, i.id"),
         "compras": "SELECT fecha,insumo_nombre,cantidad,unidad,precio_total,costo_unitario,proveedor,observaciones FROM compras ORDER BY fecha",
         "consumos": ("SELECT i.fecha,c.insumo_nombre,c.cantidad,c.unidad,c.costo,CASE c.estimado WHEN 1 THEN 'estimado' ELSE 'real' END tipo "
                      "FROM consumos c JOIN ingresos i ON i.id=c.ingreso_id ORDER BY i.fecha"),
@@ -1454,6 +1495,8 @@ def register(app):
     # Módulo independiente: Deudas y cuotas (usa las mismas tablas de login/gastos, no modifica otros módulos)
     from deudas import register_deudas
     register_deudas(app, sys.modules[__name__])
+    from compras_gasto import register_compras
+    register_compras(app, sys.modules[__name__])
 
 
 app = create_app()

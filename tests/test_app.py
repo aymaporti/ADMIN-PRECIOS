@@ -14,7 +14,7 @@ import pytest  # noqa: E402
 import app as appmod  # noqa: E402
 import db as dbm  # noqa: E402
 
-PAGES = ["/", "/ingresos", "/ingresos/nuevo", "/gastos", "/gastos/nuevo", "/inventario", "/inventario/nuevo", "/consumo",
+PAGES = ["/", "/ingresos", "/ingresos/nuevo", "/gastos", "/gastos/nuevo", "/gastos/compra/nueva", "/inventario", "/inventario/nuevo", "/consumo",
          "/servicios", "/servicios/nuevo", "/hora", "/hora/ref/nueva", "/generales", "/precios", "/informes", "/config"]
 
 
@@ -614,3 +614,165 @@ def test_modulos_existentes_intactos(c):
     for p in PAGES:
         assert c.get(p).status_code == 200, p
     assert b"Deudas y cuotas" in c.get("/").data  # entrada en el menú
+
+
+# ===================================================== compras con varios productos
+def _postm(cl, url, **data):
+    """POST con campos repetidos (listas), como los manda el formulario de compra."""
+    with cl.session_transaction() as s:
+        data["_csrf"] = s["_csrf"]
+    return cl.post(url, data=data, follow_redirects=False)
+
+
+def _mk_insumo(c, nombre, unidad):
+    post(c, "/inventario/nuevo", nombre=nombre, marca="", categoria="Geles", unidad=unidad, fecha="2026-12-01",
+         precio="1000", cantidad="10", como_gasto="")
+    return one("SELECT * FROM insumos WHERE nombre=?", nombre)
+
+
+def _tot_gastos():
+    return one("SELECT COALESCE(SUM(importe),0) s FROM gastos")["s"]
+
+
+def test_compra_multiple_total_stock_y_sin_duplicar(c):
+    lima, gel = _mk_insumo(c, "Lima multi", "unidad"), _mk_insumo(c, "Gel multi", "unidad")
+    st_l, st_g = lima["cantidad_disponible"], gel["cantidad_disponible"]
+    antes_g, n_g = _tot_gastos(), one("SELECT COUNT(*) n FROM gastos")["n"]
+    r = _postm(c, "/gastos/compra/nueva", fecha="2026-12-08", proveedor="Prov X", medio_pago="Efectivo", observaciones="prueba",
+               it_nombre=["Limas", "Geles", "Esmaltes"], it_categoria=["Materiales", "Materiales", "Otros"],
+               it_insumo=[str(lima["id"]), str(gel["id"]), ""], it_precio=["1000", "8000", "4000"], it_cant=["10", "2", "3"],
+               it_factor=["1", "1", "1"])
+    assert r.status_code == 302
+    gc = one("SELECT * FROM gasto_compras")
+    items = _rows("SELECT * FROM gasto_items WHERE gc_id=? ORDER BY id", gc["id"])
+    assert [x["subtotal"] for x in items] == [10000, 16000, 12000]
+    assert sum(x["subtotal"] for x in items) == 38000  # el ejemplo: total $38.000
+    assert (gc["proveedor"], gc["medio_pago"]) == ("Prov X", "Efectivo")
+    # stock
+    assert one("SELECT cantidad_disponible c FROM insumos WHERE id=?", lima["id"])["c"] == st_l + 10
+    assert one("SELECT cantidad_disponible c FROM insumos WHERE id=?", gel["id"])["c"] == st_g + 2
+    assert one("SELECT costo_unitario c FROM insumos WHERE id=?", lima["id"])["c"] == 1000
+    # una sola vez: lo contado en gastos = total de la compra
+    assert round(_tot_gastos() - antes_g, 2) == 38000 and one("SELECT COUNT(*) n FROM gastos")["n"] == n_g + 3
+    assert one("SELECT SUM(importe) s FROM gastos WHERE tipo='inventario' AND fecha='2026-12-08'")["s"] == 26000
+    var = one("SELECT * FROM gastos WHERE tipo='variable' AND descripcion LIKE 'Compra: Esmaltes%'")
+    assert var["importe"] == 12000 and var["categoria"] == "Otros" and var["medio_pago"] == "Efectivo"
+    # pantallas
+    det = c.get(f"/gastos/compra/{gc['id']}").data.decode()
+    assert "38.000" in det and "Limas" in det and "Esmaltes" in det
+    assert "Ver compra" in c.get("/gastos?desde=2026-12-01&hasta=2026-12-31").data.decode()
+    assert c.get(f"/gastos/compra/{gc['id']}/editar").status_code == 200
+    assert f"/inventario/{lima['id']}" in det
+
+
+def test_compra_multiple_validaciones_y_subtotal_del_servidor(c):
+    n, g0 = one("SELECT COUNT(*) n FROM gasto_compras")["n"], _tot_gastos()
+    base = dict(fecha="2026-12-08", it_categoria=["Otros"], it_insumo=[""], it_factor=["1"])
+    assert _postm(c, "/gastos/compra/nueva", it_nombre=[""], it_precio=["100"], it_cant=["1"], **base).status_code == 400
+    assert _postm(c, "/gastos/compra/nueva", it_nombre=["A"], it_precio=["100"], it_cant=["0"], **base).status_code == 400
+    assert _postm(c, "/gastos/compra/nueva", it_nombre=["A"], it_precio=[""], it_cant=["2"], **base).status_code == 400
+    assert _postm(c, "/gastos/compra/nueva", it_nombre=["A"], it_precio=["-5"], it_cant=["2"], **base).status_code == 400
+    assert _postm(c, "/gastos/compra/nueva", it_nombre=[""], it_precio=[""], it_cant=[""], **base).status_code == 400  # sin productos
+    assert _postm(c, "/gastos/compra/nueva", fecha="", it_nombre=["A"], it_categoria=["Otros"], it_insumo=[""],
+                  it_precio=["1"], it_cant=["1"], it_factor=["1"]).status_code == 400
+    assert _postm(c, "/gastos/compra/nueva", fecha="2026-12-08", it_nombre=["A"], it_categoria=["Otros"], it_insumo=["99999"],
+                  it_precio=["1"], it_cant=["1"], it_factor=["1"]).status_code == 400  # insumo inexistente
+    r = _postm(c, "/gastos/compra/nueva", fecha="2026-12-08", it_nombre=["A"], it_categoria=["Otros", "Otros"], it_insumo=[""],
+               it_precio=["1"], it_cant=["1"], it_factor=["1"])
+    assert r.status_code == 400  # formulario incompleto
+    assert one("SELECT COUNT(*) n FROM gasto_compras")["n"] == n and _tot_gastos() == g0  # nada se guardó a medias
+    # el error conserva lo escrito
+    r = _postm(c, "/gastos/compra/nueva", fecha="2026-12-08", it_nombre=["Producto X"], it_categoria=["Otros"], it_insumo=[""],
+               it_precio=["50"], it_cant=["0"], it_factor=["1"])
+    assert b"Producto X" in r.data and b"mayor a 0" in r.data
+    # línea vacía se ignora y el subtotal lo calcula el servidor (coma decimal argentina)
+    r = _postm(c, "/gastos/compra/nueva", fecha="2026-12-08", it_nombre=["", "Pinza"], it_categoria=["Otros", "Otros"],
+               it_insumo=["", ""], it_precio=["", "1500,50"], it_cant=["", "2"], it_factor=["1", "1"], subtotal="999999")
+    assert r.status_code == 302
+    assert one("SELECT subtotal s FROM gasto_items WHERE nombre='Pinza'")["s"] == 3001
+    assert _tot_gastos() == g0 + 3001
+
+
+def test_compra_multiple_editar_y_eliminar(c):
+    gc = one("SELECT id FROM gasto_compras ORDER BY id LIMIT 1")["id"]  # la del ejemplo de $38.000
+    lima = one("SELECT * FROM insumos WHERE nombre='Lima multi'")
+    gel = one("SELECT * FROM insumos WHERE nombre='Gel multi'")
+    items = _rows("SELECT * FROM gasto_items WHERE gc_id=? ORDER BY id", gc)
+    g0 = _tot_gastos()
+    # editar: limas 12 a $1.100, se quita el gel, esmaltes igual, se agrega un producto nuevo
+    r = _postm(c, f"/gastos/compra/{gc}/editar", fecha="2026-12-09", proveedor="Prov Y", medio_pago="Transferencia", observaciones="",
+               it_nombre=["Limas", "Esmaltes", "Cepillo"], it_categoria=["Materiales", "Otros", "Otros"],
+               it_insumo=[str(lima["id"]), "", ""], it_precio=["1100", "4000", "500"], it_cant=["12", "3", "2"],
+               it_factor=["1", "1", "1"])
+    assert r.status_code == 302
+    assert one("SELECT cantidad_disponible c FROM insumos WHERE id=?", lima["id"])["c"] == lima["cantidad_disponible"] - 10 + 12
+    assert one("SELECT cantidad_disponible c FROM insumos WHERE id=?", gel["id"])["c"] == gel["cantidad_disponible"] - 2
+    nuevo = sum(x["subtotal"] for x in _rows("SELECT subtotal FROM gasto_items WHERE gc_id=?", gc))
+    assert nuevo == 13200 + 12000 + 1000
+    # sigue contándose una sola vez: gastos de esta compra = nuevo total
+    delta = round(_tot_gastos() - g0, 2)
+    assert delta == round(nuevo - 38000, 2)
+    assert one("SELECT proveedor p FROM gasto_compras WHERE id=?", gc)["p"] == "Prov Y"
+    assert one("SELECT COUNT(*) n FROM gasto_compras")["n"] >= 1
+    # el costo del insumo sigue la última compra
+    assert one("SELECT costo_unitario c FROM insumos WHERE id=?", lima["id"])["c"] == 1100
+    # una fila de gasto de la compra se edita/elimina desde la compra, no suelta
+    gid = one("SELECT gasto_id g FROM gasto_items WHERE gc_id=? AND gasto_id IS NOT NULL", gc)["g"]
+    assert c.get(f"/gastos/{gid}/editar").status_code == 302
+    n = one("SELECT COUNT(*) n FROM gastos")["n"]
+    assert post(c, f"/gastos/{gid}/eliminar").status_code == 302 and one("SELECT COUNT(*) n FROM gastos")["n"] == n
+    # eliminar la compra completa: revierte stock y gastos
+    st = one("SELECT cantidad_disponible c FROM insumos WHERE id=?", lima["id"])["c"]
+    g1 = _tot_gastos()
+    post(c, f"/gastos/compra/{gc}/eliminar")
+    assert one("SELECT cantidad_disponible c FROM insumos WHERE id=?", lima["id"])["c"] == st - 12
+    assert round(g1 - _tot_gastos(), 2) == nuevo
+    assert not one("SELECT 1 FROM gasto_compras WHERE id=?", gc) and not one("SELECT 1 FROM gasto_items WHERE gc_id=?", gc)
+    assert c.get(f"/gastos/compra/{gc}").status_code == 404
+    assert one("SELECT costo_unitario c FROM insumos WHERE id=?", lima["id"])["c"] == 100  # vuelve a la compra anterior
+
+
+def test_compra_multiple_factor_y_cambios_desde_inventario(c):
+    ml = _mk_insumo(c, "Esmalte ml", "ml")
+    r = _postm(c, "/gastos/compra/nueva", fecha="2026-12-08", it_nombre=["Frasco 15 ml"], it_categoria=["Materiales"],
+               it_insumo=[str(ml["id"])], it_precio=["3000"], it_cant=["2"], it_factor=["15"])
+    assert r.status_code == 302
+    gc = one("SELECT gc_id g FROM gasto_items WHERE nombre='Frasco 15 ml'")["g"]
+    ins = one("SELECT * FROM insumos WHERE id=?", ml["id"])
+    assert ins["cantidad_disponible"] == ml["cantidad_disponible"] + 30 and ins["costo_unitario"] == 200  # 6000 / 30 ml
+    cmp_ = one("SELECT * FROM compras WHERE insumo_id=? ORDER BY id DESC", ml["id"])
+    assert cmp_["precio_total"] == 6000 and cmp_["cantidad"] == 30
+    assert b"Suma 30" in c.get(f"/gastos/compra/{gc}").data
+    assert b"Parte de una compra" in c.get(f"/inventario/{ml['id']}").data
+    # corregir desde Inventario mantiene la línea de la compra al día
+    post(c, f"/compras/{cmp_['id']}/editar", fecha="2026-12-08", precio="7500", cantidad="30")
+    it = one("SELECT * FROM gasto_items WHERE compra_id=?", cmp_["id"])
+    assert it["subtotal"] == 7500 and it["cantidad"] == 2 and it["precio_unit"] == 3750
+    # y al borrarla desde Inventario, la compra múltiple (sin más líneas) desaparece sin dejar rastros
+    post(c, f"/compras/{cmp_['id']}/eliminar")
+    assert not one("SELECT 1 FROM gasto_items WHERE gc_id=?", gc) and not one("SELECT 1 FROM gasto_compras WHERE id=?", gc)
+
+
+def test_compra_multiple_no_rompe_lo_existente_y_se_exporta(c):
+    _postm(c, "/gastos/compra/nueva", fecha="2026-12-08", it_nombre=["Toallas"], it_categoria=["Limpieza"], it_insumo=[""],
+           it_precio=["2500"], it_cant=["4"], it_factor=["1"])
+    post(c, "/gastos/nuevo", fecha="2026-12-08", descripcion="Internet (simple)", categoria="Internet", importe="9000", tipo="fijo")
+    simple = one("SELECT id FROM gastos WHERE descripcion='Internet (simple)'")["id"]
+    assert c.get(f"/gastos/{simple}/editar").status_code == 200  # el gasto simple se edita como siempre
+    assert post(c, f"/gastos/{simple}/eliminar").status_code == 302 and not one("SELECT 1 FROM gastos WHERE id=?", simple)
+    # la ganancia usa gastos variables/fijos y deja afuera lo de inventario (se cuenta al consumir)
+    with appmod.app.test_request_context():
+        from flask import g as fg
+        fg.db = dbm.connect()
+        res = appmod.resumen(_hoy().replace(year=2026, month=12, day=1), _hoy().replace(year=2026, month=12, day=31))
+        fg.db.close()
+    assert res["gastos"] == one("SELECT SUM(importe) s FROM gastos WHERE tipo IN ('fijo','variable') AND fecha BETWEEN '2026-12-01' AND '2026-12-31'")["s"]
+    csvt = c.get("/exportar/compras_detalle.csv").data.decode("utf-8-sig")
+    assert "Toallas" in csvt and "producto" in csvt
+    # copia de seguridad y restauración conservan el detalle
+    nombre = dbm.make_backup("manual")
+    n = one("SELECT COUNT(*) n FROM gasto_items")["n"]
+    dbm.restore_backup(nombre)
+    assert one("SELECT COUNT(*) n FROM gasto_items")["n"] == n
+    for p in PAGES + ["/gastos/compra/nueva"]:
+        assert c.get(p).status_code == 200, p

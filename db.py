@@ -77,6 +77,16 @@ CREATE TABLE IF NOT EXISTS deuda_historial(
 CREATE INDEX IF NOT EXISTS i_cuo_deuda ON cuotas(deuda_id, numero);
 CREATE INDEX IF NOT EXISTS i_cuo_venc ON cuotas(vencimiento);
 CREATE INDEX IF NOT EXISTS i_ing_fecha ON ingresos(fecha);
+CREATE TABLE IF NOT EXISTS gasto_compras(
+  id INTEGER PRIMARY KEY, fecha TEXT NOT NULL, proveedor TEXT, medio_pago TEXT, observaciones TEXT,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS gasto_items(
+  id INTEGER PRIMARY KEY, gc_id INTEGER NOT NULL, nombre TEXT NOT NULL, categoria TEXT,
+  precio_unit REAL NOT NULL, cantidad REAL NOT NULL, subtotal REAL NOT NULL,
+  insumo_id INTEGER, factor REAL NOT NULL DEFAULT 1, compra_id INTEGER, gasto_id INTEGER);
+CREATE INDEX IF NOT EXISTS i_gi_gc ON gasto_items(gc_id);
+CREATE INDEX IF NOT EXISTS i_gi_compra ON gasto_items(compra_id);
+CREATE INDEX IF NOT EXISTS i_gi_gasto ON gasto_items(gasto_id);
 CREATE INDEX IF NOT EXISTS i_gas_fecha ON gastos(fecha);
 CREATE INDEX IF NOT EXISTS i_com_ins ON compras(insumo_id, fecha);
 CREATE INDEX IF NOT EXISTS i_con_ing ON consumos(ingreso_id);
