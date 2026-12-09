@@ -162,3 +162,10 @@ dialog::backdrop{background:rgba(20,15,10,.5)}
 /* Etapa 2: números siempre legibles (sin cifras «antiguas» donde el 1 parece una I y el 0 una o) */
 body,h1,h2,h3,.brand,.per strong,.login .logo b,.kpi .v,.totalbar .v{font-variant-numeric:lining-nums tabular-nums;font-feature-settings:"lnum" 1,"tnum" 1}
 input[type=date]{min-width:0;max-width:100%}
+
+/* Ajuste iPhone: los campos de fecha de Safari ignoran el ancho si no se les quita el aspecto nativo */
+input[type=date]{-webkit-appearance:none;appearance:none;display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+.filters>div{overflow:hidden}
+/* Importes en una sola línea, que se achican en pantallas angostas en vez de partirse */
+.kpi .v{white-space:nowrap;font-size:clamp(1rem,4.6vw,1.45rem)}
+@media(min-width:700px){.kpi .v{font-size:1.45rem}}

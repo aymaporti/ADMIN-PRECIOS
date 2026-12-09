@@ -893,3 +893,4 @@ def test_estilos_numeros_legibles_y_fechas_en_celular(c):
     kpi = [l for l in css.splitlines() if l.startswith(".kpi .v{")][0]
     assert "Inter" in kpi and "Cormorant" not in kpi  # los importes usan la tipografía sans, siempre legible
     assert ".filters>div{min-width:0" in css and "input[type=date]{min-width:0" in css
+    assert "input[type=date]{-webkit-appearance:none" in css and ".kpi .v{white-space:nowrap" in css
