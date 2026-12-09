@@ -7,7 +7,7 @@
 {{ m.field('Nombre','nombre',reg.get('nombre'),req=True) }}
 {{ m.field('Marca','marca',reg.get('marca')) }}
 {{ m.select('Categoría','categoria',cats,reg.get('categoria')) }}
-<div><label for="unidad">Unidad de medida *</label><input id="unidad" name="unidad" list="unidades" value="{{ reg.get('unidad') or '' }}" required placeholder="ml, g, unidades…"><datalist id="unidades"><option>ml</option><option>g</option><option>unidades</option><option>pares</option><option>metros</option></datalist><span class="hint">En qué medís este producto.</span></div>
+<div><label for="unidad">Unidad de medida *</label><input id="unidad" name="unidad" list="unidades" value="{{ reg.get('unidad') or '' }}" required placeholder="ml, g, unidades…"><datalist id="unidades"><option>ml</option><option>g</option><option>unidades</option><option>pares</option><option>metros</option></datalist><span class="hint">Cómo medís este producto: ml, g, unidades, pares… (no un número; la cantidad va en su propio campo).</span></div>
 {% if not iid %}
 {{ m.field('Fecha de compra','fecha',reg.get('fecha'),'date',req=True) }}
 {{ m.field('Precio pagado ($)','precio',reg.get('precio'),'number',req=True,hint='Precio total de lo que compraste.') }}

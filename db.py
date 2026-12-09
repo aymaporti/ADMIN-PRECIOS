@@ -3,7 +3,7 @@ import os
 import re
 import sqlite3
 import glob
-from datetime import datetime
+from datetime import datetime, timedelta
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get("AP_DATA_DIR", os.path.join(BASE_DIR, "data"))
@@ -150,24 +150,118 @@ def init_db():
              "Falta cargar la escala vigente a diciembre 2026: consultá al sindicato (FeNTPEA) o al "
              "Boletín Oficial y reemplazá este registro."))
     c.commit()
+    migrar(c)
     c.close()
+
+
+# ---------------------------------------------------------------- versiones de la base
+# Cada cambio de estructura (agregar una columna, etc.) se escribe acá como una migración numerada.
+# Se aplican una sola vez, en orden, y ANTES se guarda una copia «previa» automática.
+# Formato: (versión, descripción, función(conexión))
+MIGRACIONES = []
+VERSION_BASE = 1
+
+
+def version_actual(c):
+    c.execute("CREATE TABLE IF NOT EXISTS schema_version(version INTEGER NOT NULL, aplicada TEXT, descripcion TEXT)")
+    r = c.execute("SELECT MAX(version) FROM schema_version").fetchone()[0]
+    return r or 0
+
+
+def version_objetivo():
+    return max([VERSION_BASE] + [m[0] for m in MIGRACIONES])
+
+
+def migrar(c, con_copia=True):
+    """Pone la base al día. No toca datos si no hay nada pendiente. Devuelve las versiones aplicadas."""
+    ver = version_actual(c)
+    if ver == 0:  # base existente (o nueva): se toma como punto de partida
+        c.execute("INSERT INTO schema_version VALUES(?,?,?)",
+                  (VERSION_BASE, datetime.now().isoformat(timespec="seconds"), "Estructura base"))
+        c.commit()
+        ver = VERSION_BASE
+    pend = sorted((m for m in MIGRACIONES if m[0] > ver), key=lambda m: m[0])
+    if not pend:
+        return []
+    c.commit()
+    if con_copia and c.execute("SELECT COUNT(*) FROM users").fetchone()[0] > 0:
+        make_backup("previa")  # red de seguridad antes de tocar la estructura
+    hechas = []
+    for v, desc, fn in pend:
+        try:
+            fn(c)
+            c.execute("INSERT INTO schema_version VALUES(?,?,?)", (v, datetime.now().isoformat(timespec="seconds"), desc))
+            c.commit()
+        except Exception as e:
+            c.rollback()
+            raise RuntimeError("No se pudo aplicar el cambio de estructura %s (%s): %s. La base quedó como estaba."
+                               % (v, desc, e))
+        hechas.append(v)
+    return hechas
+
+
+def agregar_columna(c, tabla, columna, definicion):
+    """Ayuda para migraciones: agrega una columna solo si todavía no existe."""
+    cols = {r[1] for r in c.execute("PRAGMA table_info(%s)" % tabla)}
+    if columna not in cols:
+        c.execute("ALTER TABLE %s ADD COLUMN %s %s" % (tabla, columna, definicion))
 
 
 # ---------------------------------------------------------------- copias de seguridad
 def make_backup(kind="manual"):
     os.makedirs(BACKUP_DIR, exist_ok=True)
-    name = "ap_admin_%s_%s.db" % (datetime.now().strftime("%Y%m%d_%H%M%S"), kind)
-    dest = os.path.join(BACKUP_DIR, name)
+    ts = datetime.now()
+    while True:  # nunca pisa una copia existente (si coincide el segundo, usa el siguiente)
+        name = "ap_admin_%s_%s.db" % (ts.strftime("%Y%m%d_%H%M%S"), kind)
+        dest = os.path.join(BACKUP_DIR, name)
+        if not os.path.exists(dest):
+            break
+        ts += timedelta(seconds=1)
     src = connect()
     dst = sqlite3.connect(dest)
     src.backup(dst)
     dst.close()
     src.close()
+    ok, msg = verificar_copia(dest)
+    if not ok:
+        os.remove(dest)
+        raise RuntimeError("La copia no pasó la verificación (%s) y se descartó." % msg)
     if kind == "auto":
         autos = sorted(glob.glob(os.path.join(BACKUP_DIR, "ap_admin_*_auto.db")))
         for old in autos[:-30]:
             os.remove(old)
     return name
+
+
+def verificar_copia(path):
+    """Abre la copia y comprueba que esté sana y completa. Devuelve (ok, mensaje)."""
+    try:
+        cx = sqlite3.connect(path)
+        try:
+            if cx.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                return False, "integridad"
+            tablas = {r[0] for r in cx.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            falta = {"users", "ingresos", "gastos", "insumos", "settings"} - tablas
+            if falta:
+                return False, "faltan tablas: " + ", ".join(sorted(falta))
+            return True, "ok"
+        finally:
+            cx.close()
+    except sqlite3.Error as e:
+        return False, str(e)
+
+
+def estado_sistema():
+    """Datos para mostrar en Configuración: dónde se guardan los datos y cómo están las copias."""
+    c = connect()
+    try:
+        ver = version_actual(c)
+    finally:
+        c.close()
+    bks = list_backups()
+    return {"persistente": bool(os.environ.get("AP_DATA_DIR")), "carpeta": DATA_DIR, "version": ver,
+            "kb": round(os.path.getsize(DB_PATH) / 1024) if os.path.isfile(DB_PATH) else 0,
+            "n_copias": len(bks), "ultima_copia": bks[0]["fecha"] if bks else None}
 
 
 def list_backups():
@@ -204,4 +298,5 @@ def restore_backup(name):
     src.close()
     dst.executescript(SCHEMA)  # copias viejas: agrega tablas de módulos nuevos sin tocar los datos
     dst.commit()
+    migrar(dst, con_copia=False)  # y las pone a la versión actual (la copia «previa» ya se hizo arriba)
     dst.close()

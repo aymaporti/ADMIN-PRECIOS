@@ -20,7 +20,7 @@
 <label class="chk span2"><input type="checkbox" name="como_gasto" value="1" checked> Registrar también como gasto (compra de inventario)</label>
 <div class="span2"><button class="btn gold">{{ m.icon('plus') }}Registrar compra</button></div></form></div>
 
-<div class="card"><h2>Historial de compras y precios</h2>
+<div class="card" id="historial"><h2>Historial de compras y precios</h2>
 {% if grafico|length > 1 %}<p class="small muted">Costo por {{ ins.unidad }} en cada compra:</p>
 <div class="chart" style="height:110px">{% for c in grafico %}<div class="c" title="{{ c.fecha|fecha }}: {{ c.costo_unitario|ars(2) }}"><div class="bars"><div class="bar bi" style="height:{{ (c.costo_unitario / mx * 100)|round }}%;max-width:28px;width:70%"></div></div><div class="e">{{ c.fecha[5:7] }}/{{ c.fecha[2:4] }}</div></div>{% endfor %}</div>{% endif %}
 {% if hist %}<div class="tw"><table class="stack"><thead><tr><th>Fecha</th><th class="num">Precio</th><th class="num">Cantidad</th><th class="num">Costo/{{ ins.unidad }}</th><th class="num">Variación</th><th></th></tr></thead><tbody>

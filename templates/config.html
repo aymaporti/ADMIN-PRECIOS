@@ -17,8 +17,16 @@
 <table><tbody>{% for c in lst %}<tr><td>{{ c.nombre }} <span class="small muted">({{ c.usos }} uso{{ 's' if c.usos != 1 }})</span></td><td class="right">{{ m.del(url_for('cat_del', cid=c.id), '¿Eliminar la categoría «' ~ c.nombre ~ '»?') }}</td></tr>{% endfor %}</tbody></table>
 <form method="post" action="{{ url_for('cat_add') }}" class="row" style="margin-top:8px">{{ m.csrf() }}<input type="hidden" name="tipo" value="{{ tipo }}"><input name="nombre" placeholder="Nueva categoría" style="flex:1" required><button class="btn sm">{{ m.icon('plus') }}</button></form></div>{% endfor %}</div></div>
 
+<div class="card" id="estado"><h2>Estado del sistema</h2>
+{% if not sistema.persistente %}<p class="flash error">Los datos NO se guardan en un disco permanente (falta la variable AP_DATA_DIR). Se podrían perder al actualizar la app.</p>{% endif %}
+<ul class="small" style="margin:0;padding-left:18px">
+<li>Datos guardados en: <b>{{ sistema.carpeta }}</b> {% if sistema.persistente %}<span class="badge b-real">Disco permanente</span>{% else %}<span class="badge b-pend">No permanente</span>{% endif %}</li>
+<li>Tamaño de la base: <b>{{ sistema.kb }} KB</b> · Versión de la estructura: <b>{{ sistema.version }}</b></li>
+<li>Copias en el servidor: <b>{{ sistema.n_copias }}</b>{% if sistema.ultima_copia %} · la última: <b>{{ sistema.ultima_copia.strftime('%d/%m/%Y %H:%M') }}</b>{% endif %}</li>
+</ul>{% if aviso %}<p class="help" style="margin-top:10px">{{ aviso }} <a href="#copias">Descargá una abajo</a>.</p>{% endif %}</div>
+
 <div class="card" id="copias"><h2>Copias de seguridad</h2>
-<p class="small muted">Se crea una copia automática por día (se guardan las últimas 30). Descargá copias a tu celular o computadora de vez en cuando: así tenés tus datos aunque el servidor falle.</p>
+<p class="small muted">Se crea una copia automática por día (se guardan las últimas 30). Cada copia se verifica al crearla. Descargá copias a tu celular o computadora y guardalas en Drive o iCloud de vez en cuando: así tenés tus datos aunque el servidor falle. Antes de restaurar o de cualquier cambio de estructura, el sistema guarda sola una copia «previa».</p>
 <form method="post" action="{{ url_for('backup_crear') }}">{{ m.csrf() }}<button class="btn gold">Crear copia ahora</button></form>
 {% if backups %}<div class="tw" style="margin-top:10px"><table class="stack"><thead><tr><th>Fecha</th><th>Tipo</th><th class="num">Tamaño</th><th></th></tr></thead><tbody>
 {% for b in backups[:15] %}<tr><td data-l="Fecha">{{ b.fecha.strftime('%d/%m/%Y %H:%M') }}</td><td data-l="Tipo">{{ b.tipo }}</td><td data-l="Tamaño" class="num">{{ b.kb }} KB</td>

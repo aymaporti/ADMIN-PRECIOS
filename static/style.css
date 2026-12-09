@@ -43,7 +43,7 @@ a{color:inherit}
 @media(min-width:760px){.kpis{grid-template-columns:repeat(4,1fr)}.cols2{grid-template-columns:1fr 1fr}.cols3{grid-template-columns:repeat(3,1fr)}}
 .kpi{background:var(--white);border:1px solid var(--line);border-radius:var(--r);padding:14px;box-shadow:var(--shadow)}
 .kpi .l{font-size:.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
-.kpi .v{font-family:"Cormorant Garamond",Georgia,serif;font-size:1.65rem;font-weight:600;margin-top:2px;word-break:break-word}
+.kpi .v{font-family:"Inter",system-ui,sans-serif;font-size:1.45rem;font-weight:600;letter-spacing:-.2px;margin-top:2px;word-break:break-word}
 .kpi.gold{background:var(--black);color:var(--champ);border-color:var(--black)}
 .kpi.gold .l{color:var(--gold-l)}
 .kpi .s{font-size:.78rem;color:var(--muted)}
@@ -69,7 +69,9 @@ input[type=checkbox],input[type=radio]{width:auto;min-height:0;margin-right:8px;
 .form{display:grid;gap:14px;grid-template-columns:1fr}
 @media(min-width:700px){.form.two{grid-template-columns:1fr 1fr}.span2{grid-column:1/-1}}
 .filters{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:14px}
-.filters>div{min-width:130px;flex:1}
+.filters>div{min-width:0;flex:1 1 130px}
+.filters input,.filters select{min-width:0;max-width:100%}
+@media(max-width:699px){.filters>div{flex:1 1 calc(50% - 10px)}}
 .filters .btn{flex:none}
 
 table{width:100%;border-collapse:collapse;font-size:.92rem}
@@ -152,7 +154,11 @@ dialog::backdrop{background:rgba(20,15,10,.5)}
 }
 .totalbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;background:var(--black);color:var(--champ);border-radius:var(--r);padding:14px 18px;margin:14px 0}
 .totalbar .l{font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;color:var(--gold-l)}
-.totalbar .v{font-family:"Cormorant Garamond",Georgia,serif;font-size:2rem;font-weight:600}
+.totalbar .v{font-family:"Inter",system-ui,sans-serif;font-size:1.85rem;font-weight:600;letter-spacing:-.3px}
 .totalbar .small{color:#d9ccbb}
 
 .linkbtn{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:8px;min-height:0;width:auto}
+
+/* Etapa 2: números siempre legibles (sin cifras «antiguas» donde el 1 parece una I y el 0 una o) */
+body,h1,h2,h3,.brand,.per strong,.login .logo b,.kpi .v,.totalbar .v{font-variant-numeric:lining-nums tabular-nums;font-feature-settings:"lnum" 1,"tnum" 1}
+input[type=date]{min-width:0;max-width:100%}

@@ -776,3 +776,120 @@ def test_compra_multiple_no_rompe_lo_existente_y_se_exporta(c):
     assert one("SELECT COUNT(*) n FROM gasto_items")["n"] == n
     for p in PAGES + ["/gastos/compra/nueva"]:
         assert c.get(p).status_code == 200, p
+
+
+# ===================================================== Etapas 1 y 2: seguridad y arreglos
+def test_migraciones_versionadas_con_copia_previa_y_reversa_si_falla(c):
+    cx = dbm.connect()
+    try:
+        assert dbm.version_actual(cx) == 1 and dbm.migrar(cx) == []  # base al día: no hace nada
+        # una base «vieja» sin tabla de versiones se adopta como punto de partida sin tocar datos
+        cx.execute("DROP TABLE schema_version")
+        cx.commit()
+        n = cx.execute("SELECT COUNT(*) FROM ingresos").fetchone()[0]
+        assert dbm.migrar(cx) == [] and dbm.version_actual(cx) == 1
+        assert cx.execute("SELECT COUNT(*) FROM ingresos").fetchone()[0] == n
+        previas = len([b for b in dbm.list_backups() if b["tipo"] == "previa"])
+        dbm.MIGRACIONES.append((2, "Prueba", lambda k: dbm.agregar_columna(k, "settings", "nota_prueba", "TEXT")))
+        try:
+            assert dbm.migrar(cx) == [2] and dbm.version_actual(cx) == 2
+            assert "nota_prueba" in [r[1] for r in cx.execute("PRAGMA table_info(settings)")]
+            assert len([b for b in dbm.list_backups() if b["tipo"] == "previa"]) == previas + 1  # copia automática antes
+            assert dbm.migrar(cx) == []  # no se repite
+            dbm.agregar_columna(cx, "settings", "nota_prueba", "TEXT")  # idempotente
+            # si una migración falla, la base queda como estaba y se avisa
+            def rota(k):
+                k.execute("ALTER TABLE settings ADD COLUMN otra TEXT")
+                raise ValueError("falla de prueba")
+            dbm.MIGRACIONES.append((3, "Rota", rota))
+            with pytest.raises(RuntimeError, match="quedó como estaba"):
+                dbm.migrar(cx)
+            assert dbm.version_actual(cx) == 2
+        finally:
+            dbm.MIGRACIONES[:] = []
+    finally:
+        cx.close()
+    assert dbm.estado_sistema()["version"] == 2
+
+
+def test_copias_verificadas_y_restaurar_actualiza_version(c):
+    nombre = dbm.make_backup("manual")
+    ok, msg = dbm.verificar_copia(os.path.join(dbm.BACKUP_DIR, nombre))
+    assert ok and msg == "ok"
+    mala = os.path.join(dbm.BACKUP_DIR, "mala.db")
+    with open(mala, "wb") as f:
+        f.write(b"esto no es una base de datos" * 50)
+    assert dbm.verificar_copia(mala)[0] is False
+    vacia = os.path.join(dbm.BACKUP_DIR, "vacia.db")
+    import sqlite3 as _s
+    _s.connect(vacia).close()
+    assert dbm.verificar_copia(vacia)[0] is False  # base sin las tablas de AP ADMIN
+    # restaurar una copia con versión anterior la pone al día
+    cx = dbm.connect()
+    cx.execute("DELETE FROM schema_version WHERE version>1")
+    cx.commit()
+    cx.close()
+    viejo = dbm.make_backup("manual")
+    dbm.MIGRACIONES.append((2, "Prueba", lambda k: dbm.agregar_columna(k, "settings", "nota_prueba", "TEXT")))
+    try:
+        dbm.restore_backup(viejo)
+        cx = dbm.connect()
+        assert dbm.version_actual(cx) == 2
+        cx.close()
+    finally:
+        dbm.MIGRACIONES[:] = []
+
+
+def test_estado_del_sistema_y_recordatorio_de_descarga(c):
+    login(c)
+    cfg = c.get("/config").data.decode()
+    assert "Estado del sistema" in cfg and "Disco permanente" in cfg and "Versión de la estructura" in cfg
+    assert "Todavía no descargaste ninguna copia" in c.get("/").data.decode()
+    r = post(c, "/config/backup/crear")
+    assert r.status_code == 302 and "verificada" in c.get("/config").data.decode()
+    nombre = dbm.list_backups()[0]["nombre"]
+    d = c.get(f"/config/backup/{nombre}/descargar")
+    assert d.status_code == 200 and d.data[:15] == b"SQLite format 3"
+    assert "Todavía no descargaste" not in c.get("/").data.decode()  # ya descargó una
+    # con la descarga vieja, vuelve a avisar
+    cx = dbm.connect()
+    cx.execute("UPDATE settings SET value='2026-01-01T10:00:00' WHERE key='ultima_descarga_copia'")
+    cx.commit()
+    cx.close()
+    assert "días que no descargás" in c.get("/").data.decode()
+    assert c.get("/config/backup/../../etc/passwd/descargar").status_code == 404
+
+
+def test_unidad_no_puede_ser_un_numero_y_mensajes_claros(c):
+    base = dict(nombre="Insumo unidad", marca="", categoria="Geles", fecha="2026-12-08", precio="1000", cantidad="10",
+                como_gasto="1", stock_minimo="0")
+    assert post(c, "/inventario/nuevo", unidad="10", **base).status_code == 400
+    assert post(c, "/inventario/nuevo", unidad="  ", **base).status_code == 400
+    assert not one("SELECT 1 FROM insumos WHERE nombre='Insumo unidad'")
+    assert post(c, "/inventario/nuevo", unidad="unidades", **base).status_code == 302
+    ins = one("SELECT * FROM insumos WHERE nombre='Insumo unidad'")
+    # un insumo que ya tenía «10» como unidad se corrige al editarlo
+    cx = dbm.connect()
+    cx.execute("UPDATE insumos SET unidad='10' WHERE id=?", (ins["id"],))
+    cx.commit()
+    cx.close()
+    assert post(c, f"/inventario/{ins['id']}/editar", nombre="Insumo unidad", unidad="10", cantidad_disponible="10",
+                stock_minimo="0").status_code == 400
+    assert post(c, f"/inventario/{ins['id']}/editar", nombre="Insumo unidad", unidad="unidades", cantidad_disponible="10",
+                stock_minimo="0").status_code == 302
+    assert one("SELECT unidad u FROM insumos WHERE id=?", ins["id"])["u"] == "unidades"
+    # borrar una compra de inventario desde Gastos: te lleva al historial del insumo, sin borrar nada
+    gid = one("SELECT g.id i FROM gastos g JOIN compras c ON c.id=g.compra_id WHERE c.insumo_id=?", ins["id"])["i"]
+    r = post(c, f"/gastos/{gid}/eliminar")
+    assert r.status_code == 302 and r.headers["Location"].endswith(f"/inventario/{ins['id']}#historial")
+    assert one("SELECT 1 FROM gastos WHERE id=?", gid)
+    page = c.get(f"/inventario/{ins['id']}").data.decode()
+    assert 'id="historial"' in page and "se borra desde el historial" in page
+
+
+def test_estilos_numeros_legibles_y_fechas_en_celular(c):
+    css = c.get("/static/style.css").data.decode()
+    assert "lining-nums" in css and '"lnum" 1' in css
+    kpi = [l for l in css.splitlines() if l.startswith(".kpi .v{")][0]
+    assert "Inter" in kpi and "Cormorant" not in kpi  # los importes usan la tipografía sans, siempre legible
+    assert ".filters>div{min-width:0" in css and "input[type=date]{min-width:0" in css

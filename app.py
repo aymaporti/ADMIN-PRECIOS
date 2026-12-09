@@ -501,6 +501,23 @@ def registrar_compra(insumo, fecha, precio, cantidad, proveedor, obs, como_gasto
     return cid
 
 
+def aviso_copia():
+    """Recordatorio amable para descargar una copia fuera del servidor (None si no hace falta)."""
+    if not os.environ.get("AP_DATA_DIR"):
+        return ("Atención: los datos NO se están guardando en un disco permanente (falta AP_DATA_DIR). "
+                "Se podrían perder al actualizar la app.")
+    ult = (get_settings().get("ultima_descarga_copia") or "").strip()
+    if not ult:
+        return "Todavía no descargaste ninguna copia de seguridad a tu celular o computadora."
+    try:
+        dias = (datetime.now() - datetime.fromisoformat(ult)).days
+    except ValueError:
+        return None
+    if dias >= 14:
+        return "Hace %d días que no descargás una copia de seguridad." % dias
+    return None
+
+
 def gc_de_gasto(gid):
     """Compra con varios productos a la que pertenece una fila de gastos (o None)."""
     r = q1("""SELECT gi.gc_id FROM gasto_items gi WHERE gi.gasto_id=?
@@ -639,7 +656,7 @@ def register(app):
                      ORDER BY nombre""")
         return render_template("inicio.html", per=per, res=res, inv=inv, sin_costo=sin_costo, serie=serie(per["desde"], per["hasta"]),
                                rentables=mas_rentables(per["desde"], per["hasta"]), gastos_cat=gastos_cat, top_g=top_g,
-                               bajos=bajos, prev=navegar(per, -1), sig=navegar(per, 1))
+                               bajos=bajos, prev=navegar(per, -1), sig=navegar(per, 1), aviso=aviso_copia())
 
     # ---------- ingresos
     def filtros_fecha():
@@ -778,7 +795,7 @@ def register(app):
             return redirect(url_for("compra_form", gcid=gc_de_gasto(gid)))
         if reg and reg["tipo"] == "inventario":
             flash("Las compras de inventario se corrigen desde Inventario (así no se cuentan dos veces).", "info")
-            return redirect(url_for("insumo_detalle", iid=q1("SELECT insumo_id FROM compras WHERE id=?", reg["compra_id"])["insumo_id"]))
+            return redirect(url_for("insumo_detalle", iid=q1("SELECT insumo_id FROM compras WHERE id=?", reg["compra_id"])["insumo_id"]) + "#historial")
         cats = [r["nombre"] for r in q("SELECT nombre FROM categorias WHERE tipo='gasto' ORDER BY id")]
         if request.method == "POST":
             f = request.form
@@ -818,6 +835,11 @@ def register(app):
             flash("Este gasto es parte de una compra con varios productos. Eliminá la compra completa desde su detalle.", "error")
             return redirect(url_for("compra_detalle", gcid=gc_de_gasto(gid)))
         if r and r["tipo"] == "inventario":
+            c = q1("""SELECT c.insumo_id, i.nombre FROM gastos g JOIN compras c ON c.id=g.compra_id JOIN insumos i ON i.id=c.insumo_id WHERE g.id=?""", gid)
+            if c:
+                flash("Esta es una compra de inventario: se borra desde el historial de «%s» (te llevé ahí) para que el stock "
+                      "y el gasto se corrijan juntos." % c["nombre"], "info")
+                return redirect(url_for("insumo_detalle", iid=c["insumo_id"]) + "#historial")
             flash("Para borrar una compra de inventario, hacelo desde el historial del insumo.", "error")
         else:
             db().execute("DELETE FROM gastos WHERE id=?", (gid,))
@@ -859,6 +881,9 @@ def register(app):
                 unidad = f.get("unidad", "").strip()
                 if not nombre or not unidad:
                     raise ValueError("Completá el nombre y la unidad de medida.")
+                if not any(ch.isalpha() for ch in unidad):
+                    raise ValueError("La unidad es cómo medís el producto (por ejemplo ml, g, unidades o pares), no un número. "
+                                     "La cantidad va en su propio campo.")
                 minimo = num(f.get("stock_minimo"), 0, 0)
                 if iid:
                     disp = num(f.get("cantidad_disponible"), 0, 0)
@@ -1397,7 +1422,8 @@ def register(app):
         cats_m = q("""SELECT c.*, (SELECT COUNT(*) FROM insumos i WHERE i.categoria=c.nombre) usos FROM categorias c
                       WHERE tipo='material' ORDER BY id""")
         u = q1("SELECT email FROM users WHERE id=?", session["uid"])
-        return render_template("config.html", cats_g=cats_g, cats_m=cats_m, backups=dbm.list_backups(), email=u["email"])
+        return render_template("config.html", cats_g=cats_g, cats_m=cats_m, backups=dbm.list_backups(), email=u["email"],
+                               sistema=dbm.estado_sistema(), aviso=aviso_copia())
 
     @app.post("/config/general")
     @login_required
@@ -1471,7 +1497,10 @@ def register(app):
     @login_required
     def backup_crear():
         db().commit()
-        flash("Copia creada: %s" % dbm.make_backup("manual"), "ok")
+        try:
+            flash("Copia creada y verificada: %s. Descargala para tenerla fuera del servidor." % dbm.make_backup("manual"), "ok")
+        except RuntimeError as e:
+            bad(str(e))
         return redirect(url_for("config") + "#copias")
 
     @app.get("/config/backup/<nombre>/descargar")
@@ -1479,6 +1508,8 @@ def register(app):
     def backup_descargar(nombre):
         if not dbm.BACKUP_RE.match(nombre) or not os.path.isfile(os.path.join(dbm.BACKUP_DIR, nombre)):
             abort(404)
+        set_setting("ultima_descarga_copia", datetime.now().isoformat(timespec="seconds"))
+        db().commit()
         return send_file(os.path.join(dbm.BACKUP_DIR, nombre), as_attachment=True)
 
     @app.post("/config/backup/<nombre>/restaurar")

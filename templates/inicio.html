@@ -2,6 +2,7 @@
 {% block content %}
 <div class="head"><div><h1>Resumen de tu negocio</h1></div>
 <div class="row"><a class="btn gold sm" href="{{ url_for('ingreso_form') }}">{{ m.icon('plus') }}Ingreso</a><a class="btn ghost sm" href="{{ url_for('gasto_form') }}">{{ m.icon('plus') }}Gasto</a></div></div>
+{% if aviso %}<p class="help"><b>Copia de seguridad:</b> {{ aviso }} <a href="{{ url_for('config') }}#copias">Ir a copias</a></p>{% endif %}
 {{ m.help('Acá ves cómo viene el estudio en el período elegido. <b>Todo se actualiza solo</b> cuando cargás ingresos, gastos o compras.') }}
 
 <div class="tabs">

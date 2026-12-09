@@ -49,3 +49,10 @@ python -m pytest tests        # pruebas automáticas (necesita pytest)
 - Una sola contabilización: lo de inventario queda como «Compra de inventario» (no resta ganancia hasta que se usa el material) y el resto como gasto; la suma de ambos es el total de la compra.
 - Editar o eliminar la compra revierte stock y gastos y los vuelve a registrar; corregir/borrar una compra desde el historial del insumo mantiene la línea al día.
 - Tablas nuevas: `gasto_compras` y `gasto_items` (se crean solas en bases existentes; no se toca ningún dato). Exportación: `/exportar/compras_detalle.csv`.
+
+## Seguridad de datos (Etapa 1)
+- La base lleva **versión de estructura** (`schema_version`). Los cambios futuros de tablas se escriben como migraciones numeradas en `db.py` (`MIGRACIONES`): se aplican una sola vez y, antes, se guarda sola una copia «previa». Si una migración falla, la base queda como estaba.
+- Cada copia (automática, manual o previa) se **verifica** al crearla (integridad y tablas); si no pasa, se descarta. Nunca se pisa una copia existente.
+- Configuración muestra el **estado del sistema** (si el disco es permanente, tamaño, versión, copias) y un **recordatorio** si hace 14 días o más que no se descarga una copia (también en Inicio).
+## Arreglos de la Etapa 2
+- Números siempre legibles (cifras de igual altura; importes en tipografía sans), filtros de fecha que no se salen del celular, la unidad de un insumo no puede ser un número, y borrar una compra de inventario desde Gastos lleva directo al historial del insumo.
