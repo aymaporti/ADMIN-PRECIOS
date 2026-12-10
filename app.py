@@ -702,7 +702,8 @@ def register(app):
                 nombre = svc["nombre"] if svc else f.get("servicio_otro", "").strip()
                 if not nombre:
                     raise ValueError("Elegí el servicio realizado o escribí cuál fue.")
-                cant = int(num(f.get("cantidad"), 1, 1))
+                min_cant = 0 if (reg is not None and reg["cantidad"] == 0) else 1
+                cant = int(num(f.get("cantidad"), min_cant, min_cant))
                 importe = num(f.get("importe"), None, 0)
                 if importe is None:
                     raise ValueError("Ingresá el importe del servicio.")
@@ -732,11 +733,24 @@ def register(app):
                                     f.get("medio_pago"), f.get("observaciones", "").strip(), descontar)).lastrowid
             if sid:
                 aplicar_consumo(nid, sid, cant, descontar)
+            wr = f.get("web_realizado", "")
+            if wr.isdigit() and not iid:
+                db().execute("UPDATE web_realizados SET estado='aceptado', ingreso_id=?, resuelto=?, aviso=NULL WHERE id=? AND estado='pendiente'",
+                             (nid, datetime.now(TZ).strftime("%Y-%m-%d %H:%M"), int(wr)))
             db().commit()
             flash("Ingreso guardado." if not iid else "Ingreso actualizado.", "ok")
             return redirect(url_for("ingresos", desde=iso(fecha.replace(day=1)), hasta=iso(hoy() if fecha <= hoy() else fecha)))
         if reg is None:
             reg = {"fecha": iso(hoy()), "cantidad": 1, "estado": "cobrado", "descontar_stock": 1, "descuento": 0}
+            wr = request.args.get("web_realizado", "")
+            fila = getattr(sys.modules[__name__], "web_realizado_pendiente", lambda i: None)(int(wr)) if wr.isdigit() else None
+            if fila:
+                ap = sys.modules[__name__].web_servicio_ap(fila["servicio_web_id"])
+                reg.update({"fecha": fila["fecha"], "clienta": fila["clienta"], "importe": 0, "descuento": 0, "estado": "pendiente",
+                            "cobrado": 0, "servicio_id": ap["id"] if ap else None, "servicio_otro": "" if ap else fila["servicio_web"],
+                            "web_realizado": fila["id"],
+                            "observaciones": f"Desde la web · servicio realizado (turno #{fila['turno_id']}). El dinero se registra aparte en los cobros."
+                                             + (f" Precio final en la web: ${fila['precio_final']:,.0f}.".replace(",", ".") if fila["precio_final"] else "")})
         else:
             reg = dict(reg)
             tot = reg["importe"] - reg["descuento"]
@@ -1528,6 +1542,8 @@ def register(app):
     register_deudas(app, sys.modules[__name__])
     from compras_gasto import register_compras
     register_compras(app, sys.modules[__name__])
+    from web_turnos import register_web
+    register_web(app, sys.modules[__name__])
 
 
 app = create_app()

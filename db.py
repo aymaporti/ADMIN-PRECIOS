@@ -158,7 +158,36 @@ def init_db():
 # Cada cambio de estructura (agregar una columna, etc.) se escribe acá como una migración numerada.
 # Se aplican una sola vez, en orden, y ANTES se guarda una copia «previa» automática.
 # Formato: (versión, descripción, función(conexión))
-MIGRACIONES = []
+def _mig_web_turnos(c):
+    """Versión 2: tablas para revisar los ingresos que llegan de la web de turnos. Solo agrega tablas nuevas."""
+    c.execute("""CREATE TABLE IF NOT EXISTS web_cobros(
+      id INTEGER PRIMARY KEY, web_id INTEGER NOT NULL UNIQUE, fecha TEXT NOT NULL, importe REAL NOT NULL,
+      medio TEXT, categoria TEXT, descripcion TEXT, turno_id INTEGER, turno_fecha TEXT, servicio_web_id INTEGER,
+      servicio_web TEXT, clienta TEXT, estado TEXT NOT NULL DEFAULT 'pendiente', ingreso_id INTEGER,
+      aviso TEXT, nota TEXT, visto TEXT, resuelto TEXT)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS web_realizados(
+      id INTEGER PRIMARY KEY, turno_id INTEGER NOT NULL UNIQUE, fecha TEXT NOT NULL, hora TEXT, servicio_web_id INTEGER,
+      servicio_web TEXT, clienta TEXT, precio_final REAL, cobrado_web REAL, saldo_sin_cobrar REAL,
+      estado TEXT NOT NULL DEFAULT 'pendiente', ingreso_id INTEGER, aviso TEXT, nota TEXT, visto TEXT, resuelto TEXT)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS web_servicios(
+      web_id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, categoria TEXT, activo INTEGER DEFAULT 1, precio REAL,
+      servicio_id INTEGER)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS web_sync_log(
+      id INTEGER PRIMARY KEY, cuando TEXT NOT NULL, ok INTEGER NOT NULL, nuevos INTEGER DEFAULT 0,
+      cambios INTEGER DEFAULT 0, detalle TEXT)""")
+    c.execute("CREATE INDEX IF NOT EXISTS i_wc_estado ON web_cobros(estado, fecha)")
+    c.execute("CREATE INDEX IF NOT EXISTS i_wr_estado ON web_realizados(estado, fecha)")
+
+
+def _mig_esculpidas_en_pies(c):
+    """Versión 3: agrega «Esculpidas en pies» (servicio de la web) VACÍO: sin precio, duración ni materiales inventados.
+    Solo si no existe uno con ese nombre. No renombra, no borra ni toca ningún otro servicio."""
+    if not c.execute("SELECT 1 FROM servicios WHERE nombre=? COLLATE NOCASE", ("Esculpidas en pies",)).fetchone():
+        c.execute("INSERT INTO servicios(nombre,grupo) VALUES(?,?)", ("Esculpidas en pies", "esculpidas"))
+
+
+MIGRACIONES = [(2, "Ingresos de la web de turnos (revisión manual)", _mig_web_turnos),
+               (3, "Servicio «Esculpidas en pies» (vacío)", _mig_esculpidas_en_pies)]
 VERSION_BASE = 1
 
 
