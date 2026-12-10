@@ -1,0 +1,12 @@
+{% extends 'base.html' %}{% import '_m.html' as m with context %}{% block title %}Equivalencias de servicios{% endblock %}
+{% block content %}
+<div class="head"><h1>Equivalencias de servicios</h1><div class="row"><a class="btn ghost" href="{{ url_for('web_ingresos') }}">Volver</a></div></div>
+{{ m.help('Elegí a qué servicio de AP ADMIN corresponde cada servicio de la web. Es solo para descontar materiales. <b>No se crea, cambia ni une ningún servicio</b>, y lo que dejes en «Sin equivalencia» entra igual como cobro, solo que sin materiales.') }}
+{% if not webs %}<p class="hint">Todavía no se trajo la lista de servicios de la web. Usá «Buscar novedades en la web» una vez.</p>
+{% else %}
+<form method="post" class="card form">{{ m.csrf() }}
+{% for w in webs %}<div><label for="eq_{{ w.web_id }}">{{ w.nombre }}{% if not w.activo %} <span class="hint">(inactivo en la web)</span>{% endif %}</label>
+<select id="eq_{{ w.web_id }}" name="eq_{{ w.web_id }}"><option value="">Sin equivalencia</option>
+{% for p in propios %}<option value="{{ p.id }}" {{ 'selected' if w.servicio_id == p.id }}>{{ p.nombre }}</option>{% endfor %}</select></div>{% endfor %}
+<div class="row"><button class="btn gold">Guardar equivalencias</button></div></form>{% endif %}
+{% endblock %}

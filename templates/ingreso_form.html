@@ -2,14 +2,14 @@
 {% block content %}
 <div class="head"><h1>{{ 'Editar ingreso' if iid else 'Nuevo ingreso' }}</h1></div>
 {{ m.help('Completá lo básico: fecha, servicio e importe. Si elegís un servicio de tu catálogo, se calcula solo el costo de materiales (con lo que cargaste en «Consumo de materiales»).') }}
-<form method="post" class="card form two">{{ m.csrf() }}
+<form method="post" class="card form two">{{ m.csrf() }}{% if reg.get('web_realizado') %}<input type="hidden" name="web_realizado" value="{{ reg.get('web_realizado') }}">{% endif %}
 {{ m.field('Fecha','fecha',reg.get('fecha'),'date',req=True) }}
 <div><label for="servicio_id">Servicio realizado *</label>
 <select id="servicio_id" name="servicio_id"><option value="">Otro (escribir abajo)</option>
 {% for s in servs %}<option value="{{ s.id }}" data-precio="{{ s.precio_actual if s.precio_actual is not none else '' }}" {{ 'selected' if reg.get('servicio_id')|string == s.id|string }}>{{ s.nombre }}{% if s.precio_actual is not none %} — {{ s.precio_actual|ars }}{% endif %}</option>{% endfor %}</select></div>
 <div id="box-otro" class="span2">{{ m.field('Otro servicio','servicio_otro',reg.get('servicio_otro'),hint='Solo si no está en tu catálogo.') }}</div>
 {{ m.field('Nombre de la clienta (opcional)','clienta',reg.get('clienta')) }}
-{{ m.field('Cantidad de servicios','cantidad',reg.get('cantidad') or 1,'number',hint='Normalmente 1. Si hiciste manos y pies en el mismo cobro, cargalos por separado.',step='1') }}
+{{ m.field('Cantidad de servicios','cantidad',(reg.get('cantidad') if reg.get('cantidad') is not none else 1),'number',hint='Normalmente 1. Si hiciste manos y pies en el mismo cobro, cargalos por separado.',step='1') }}
 {{ m.field('Importe del servicio ($)','importe',reg.get('importe'),'number',req=True,hint='Precio antes de descuentos.') }}
 {{ m.field('Descuento ($)','descuento',reg.get('descuento') or 0,'number',hint='Monto descontado, si corresponde.') }}
 <div><label for="estado">Estado del cobro</label><select id="estado" name="estado">

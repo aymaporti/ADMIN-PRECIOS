@@ -1,0 +1,50 @@
+{% extends 'base.html' %}{% import '_m.html' as m with context %}{% block title %}Ingresos de la web{% endblock %}
+{% block content %}
+<div class="head"><h1>Ingresos de la web</h1>
+<div class="row"><a class="btn ghost" href="{{ url_for('web_equivalencias') }}">Equivalencias de servicios</a></div></div>
+{{ m.help('Acá llegan los <b>cobros</b> (señas y saldos) y los <b>servicios realizados</b> de AP NAILS STUDIO. <b>Nada entra a Ingresos hasta que vos lo aceptes.</b> Los cobros se cuentan el día en que se recibió la plata. Un servicio realizado no suma plata: sirve para descontar materiales.') }}
+
+{% if not configurado %}<div class="flash info">La conexión todavía no está activada. Cuando la autorices, se configura en Render con <b>WEB_TURNOS_URL</b> y <b>WEB_TURNOS_TOKEN</b>.</div>{% endif %}
+{% if ult %}<p class="hint">Última sincronización: {{ ult.cuando }} — {% if ult.ok %}{{ ult.nuevos }} nuevo(s), {{ ult.cambios }} cambio(s){% else %}falló: {{ ult.detalle }}{% endif %}</p>{% endif %}
+{% if avisos %}<div class="flash error"><b>{{ avisos }} ítem(s) con aviso:</b> algo cambió o desapareció en la web. Mirá los marcados abajo.</div>{% endif %}
+
+<form method="post" action="{{ url_for('web_sincronizar') }}" class="filters card">{{ m.csrf() }}
+<div><label for="desde">Desde</label><input id="desde" type="date" name="desde" value="{{ desde_def }}"></div>
+<div><label for="hasta">Hasta</label><input id="hasta" type="date" name="hasta" value="{{ hasta_def }}"></div>
+<div><label>&nbsp;</label><button class="btn gold" {{ 'disabled' if not configurado }}>Buscar novedades en la web</button></div></div>
+</form>
+
+<div class="tabs">{% for k,l in [('pendiente','Por revisar'),('aceptado','Aceptados'),('descartado','Descartados')] %}<a href="{{ url_for('web_ingresos', ver=k) }}" class="{{ 'on' if ver==k }}">{{ l }} ({{ cuentas[k] }})</a>{% endfor %}</div>
+
+<h2>Cobros (plata recibida)</h2>
+{% if cobros %}
+<form method="post" action="{{ url_for('web_cobros_accion') }}">{{ m.csrf() }}
+<div class="card tw"><table><thead><tr>{% if ver=='pendiente' %}<th></th>{% endif %}<th>Fecha</th><th>Qué es</th><th>Clienta</th><th>Medio</th><th class="num">Importe</th>{% if ver!='pendiente' %}<th></th>{% endif %}</tr></thead><tbody>
+{% for r in cobros %}<tr>{% if ver=='pendiente' %}<td><input type="checkbox" name="ids" value="{{ r.id }}" aria-label="Elegir"></td>{% endif %}
+<td>{{ r.fecha|fecha }}</td>
+<td>{{ CAT_TXT.get(r.categoria, 'Cobro') }}{% if r.servicio_web %} · {{ r.servicio_web }}{% elif r.descripcion %} · {{ r.descripcion }}{% endif %}
+{% if r.aviso %}<br><span class="badge b-pend">Aviso</span> <span class="hint">{{ r.aviso }}</span>{% endif %}</td>
+<td>{{ r.clienta or '—' }}</td><td>{{ r.medio or '—' }}</td><td class="num">{{ r.importe|ars }}</td>
+{% if ver!='pendiente' %}<td>{% if r.estado=='aceptado' and r.ingreso_id %}<a class="btn-icon" href="{{ url_for('ingreso_form', iid=r.ingreso_id) }}" title="Ver el ingreso">{{ m.icon('edit') }}</a>{% endif %}</td>{% endif %}</tr>{% endfor %}
+</tbody></table></div>
+{% if ver=='pendiente' %}<div class="row" style="margin-top:10px"><button class="btn gold" name="accion" value="aceptar">Aceptar los marcados</button><button class="btn ghost" name="accion" value="descartar">Descartar los marcados</button></div>{% endif %}
+</form>
+{% if ver!='pendiente' %}{% for r in cobros %}<form method="post" action="{{ url_for('web_cobro_pendiente', i=r.id) }}" class="inline" data-confirm="¿Volver a pendiente?{{ ' Se va a quitar el ingreso que se creó.' if r.estado=='aceptado' }}">{{ m.csrf() }}<button class="btn ghost small">Volver a pendiente · {{ r.fecha|fecha }} {{ r.importe|ars }}</button></form> {% endfor %}{% endif %}
+{% else %}<p class="hint">No hay cobros en esta lista.</p>{% endif %}
+
+<h2>Servicios realizados (para el consumo de materiales)</h2>
+{% if reales %}
+<div class="card tw"><table><thead><tr><th>Fecha</th><th>Servicio en la web</th><th>Equivale a</th><th>Clienta</th><th class="num">Precio final</th><th class="num">Cobrado en la web</th><th></th></tr></thead><tbody>
+{% for r in reales %}{% set ap = mapa.get(r.servicio_web_id) %}<tr><td>{{ r.fecha|fecha }} {{ r.hora or '' }}</td>
+<td>{{ r.servicio_web }}{% if r.aviso %}<br><span class="badge b-pend">Aviso</span> <span class="hint">{{ r.aviso }}</span>{% endif %}</td>
+<td>{% if ap %}{{ ap.nombre }}{% else %}<span class="hint">sin equivalencia (no descuenta materiales)</span>{% endif %}</td>
+<td>{{ r.clienta or '—' }}</td><td class="num">{{ (r.precio_final or 0)|ars }}</td>
+<td class="num">{{ (r.cobrado_web or 0)|ars }}{% if r.saldo_sin_cobrar %}<br><span class="hint">falta cobrar {{ r.saldo_sin_cobrar|ars }}</span>{% endif %}</td>
+<td class="row">
+{% if ver=='pendiente' %}<a class="btn gold small" href="{{ url_for('ingreso_form', web_realizado=r.id) }}">Revisar y cargar</a>
+<form method="post" action="{{ url_for('web_real_descartar', i=r.id) }}" class="inline" data-confirm="¿Descartar este servicio? No se carga en Ingresos.">{{ m.csrf() }}<button class="btn ghost small">Descartar</button></form>
+{% else %}{% if r.ingreso_id %}<a class="btn-icon" href="{{ url_for('ingreso_form', iid=r.ingreso_id) }}" title="Ver el ingreso">{{ m.icon('edit') }}</a>{% endif %}
+<form method="post" action="{{ url_for('web_real_pendiente', i=r.id) }}" class="inline" data-confirm="¿Volver a pendiente?{{ ' Se quita el ingreso y se devuelve el stock de materiales.' if r.estado=='aceptado' }}">{{ m.csrf() }}<button class="btn ghost small">Volver a pendiente</button></form>{% endif %}
+</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="hint">No hay servicios realizados en esta lista.</p>{% endif %}
+{% endblock %}
