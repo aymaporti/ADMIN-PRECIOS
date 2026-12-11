@@ -6,12 +6,23 @@ precio por unidad, cantidad, subtotal = precio × cantidad). El TOTAL GENERAL es
 Cómo se contabiliza (una sola vez):
 - Línea VINCULADA a un insumo: suma al stock y actualiza el costo, igual que una compra hecha desde
   Inventario (queda como «Compra de inventario»; el material pesa en la ganancia cuando se usa).
+- Línea «Material: buscar o crear»: se busca el insumo por nombre (ignorando tildes, mayúsculas y signos). Si existe, se
+  vincula; si no existe, se crea en Inventario con los datos de la compra; si hay uno PARECIDO, se te pregunta antes
+  de crear otro (nunca se crean duplicados por diferencias chicas en el nombre).
 - Línea NO vinculada: se registra como gasto variable, agrupado por categoría.
 Todo se guarda con el detalle completo, y el total de la compra = suma de todo lo que se contó.
 """
 from flask import abort, flash, redirect, render_template, request, url_for
 
 MAX_LINEAS = 60
+
+
+class Duda(Exception):
+    """Hay un producto que se parece a uno del inventario: hay que preguntar antes de guardar nada."""
+
+    def __init__(self, dudas):
+        super().__init__("dudas")
+        self.dudas = dudas  # {posición de la línea (0, 1, …): texto}
 
 
 def register_compras(app, A):
@@ -60,14 +71,18 @@ def register_compras(app, A):
                 raise ValueError("«%s»: ingresá el precio por unidad." % nom)
             if not c or c <= 0:
                 raise ValueError("«%s»: la cantidad comprada tiene que ser mayor a 0." % nom)
-            ins_id, factor = None, 1.0
-            if insu[i].strip():
+            ins_id, factor, modo = None, 1.0, None
+            sel = insu[i].strip()
+            if sel in ("auto", "nuevo"):
+                modo = sel
+            elif sel:
                 try:
-                    ins_id = int(insu[i])
+                    ins_id = int(sel)
                 except ValueError:
                     raise ValueError("«%s»: insumo inválido." % nom)
                 if not q1("SELECT 1 FROM insumos WHERE id=? AND activo=1", ins_id):
                     raise ValueError("«%s»: el insumo elegido ya no existe en el inventario." % nom)
+            if ins_id or modo:
                 try:
                     factor = num(factores[i], 1.0, 0)
                 except ValueError:
@@ -75,17 +90,50 @@ def register_compras(app, A):
                 if not factor or factor <= 0:
                     raise ValueError("«%s»: lo que suma al stock por unidad tiene que ser mayor a 0." % nom)
             lineas.append({"nombre": nom, "categoria": cats[i].strip() or "Otros", "precio_unit": p, "cantidad": c,
-                           "subtotal": round(p * c, 2), "insumo_id": ins_id, "factor": factor})
+                           "subtotal": round(p * c, 2), "insumo_id": ins_id, "factor": factor, "modo": modo, "pos": i})
         if not lineas:
             raise ValueError("Agregá al menos un producto con precio y cantidad.")
         return cab, lineas
+
+    def resolver(lineas):
+        """Decide, SIN escribir nada, qué pasa con las líneas «buscar o crear». Si algo es dudoso, lanza Duda."""
+        dudas = {}
+        for ln in lineas:
+            ln["crear"] = False
+            ln["auto_vinculado"] = False
+            if ln.get("modo") == "nuevo":
+                ln["crear"] = True
+            elif ln.get("modo") == "auto":
+                ex, par = A.buscar_insumos(ln["nombre"])
+                activos = [r for r in ex if r["activo"]]
+                if len(activos) == 1 and len(ex) == 1:
+                    ln["insumo_id"], ln["auto_vinculado"] = activos[0]["id"], True
+                elif ex or par:
+                    nom = ["«%s»%s" % (r["nombre"], " (archivado)" if not r["activo"] else "") for r in (ex + par)[:4]]
+                    dudas[ln["pos"]] = ("«%s» se parece a %s, que ya está en tu inventario. Elegí en «Inventario» cuál corresponde, "
+                                        "o elegí «Material nuevo» si es un producto distinto." % (ln["nombre"], ", ".join(nom)))
+                else:
+                    ln["crear"] = True
+        if dudas:
+            raise Duda(dudas)
+
+    def crear_insumo(ln, cab):
+        return db().execute("INSERT INTO insumos(nombre,unidad,proveedor) VALUES(?,?,?)",
+                            (ln["nombre"], "unidades", cab["proveedor"] or "")).lastrowid
 
     # ------------------------------------------------------------ escritura (todo o nada)
     def aplicar(gcid, cab, lineas):
         """Registra las líneas de la compra gcid: stock + gastos, sin duplicar nada."""
         obs = cab["observaciones"]
         sin_insumo = {}
+        creados = {}
         for ln in lineas:
+            if ln.get("crear"):
+                clave = A._norm(ln["nombre"])
+                if clave not in creados:  # dos líneas iguales en la misma compra comparten el insumo nuevo
+                    creados[clave] = crear_insumo(ln, cab)
+                ln["insumo_id"] = creados[clave]
+                ln["creado"] = True
             if ln["insumo_id"]:
                 ins = q1("SELECT * FROM insumos WHERE id=?", ln["insumo_id"])
                 stock_qty = ln["cantidad"] * ln["factor"]
@@ -163,9 +211,17 @@ def register_compras(app, A):
             f = request.form
             try:
                 cab, lineas = leer(f)
+                resolver(lineas)
             except ValueError as e:
                 bad(str(e))
                 return render_template("compra_form.html", **contexto_form(dict(f), lineas_desde_form(f), gcid)), 400
+            except Duda as d:
+                ls = lineas_desde_form(f)
+                for pos, txt in d.dudas.items():
+                    if pos < len(ls):
+                        ls[pos]["duda"] = txt
+                bad("Antes de guardar necesito que me confirmes %d producto(s) que se parecen a otros del inventario. No se guardó nada." % len(d.dudas))
+                return render_template("compra_form.html", **contexto_form(dict(f), ls, gcid))
             if gcid:
                 revertir(gcid)
                 db().execute("UPDATE gasto_compras SET fecha=?,proveedor=?,medio_pago=?,observaciones=? WHERE id=?",
@@ -180,6 +236,12 @@ def register_compras(app, A):
             msg = "Compra guardada: %d producto(s), total %s." % (len(lineas), A.ars(total))
             if en_stock:
                 msg += " %d se sumaron al inventario." % len(en_stock)
+            nuevos = sorted({x["nombre"] for x in lineas if x.get("creado")})
+            if nuevos:
+                msg += " Se crearon en Inventario: %s (revisá su unidad y categoría)." % ", ".join(nuevos)
+            ident = sorted({x["nombre"] for x in lineas if x.get("auto_vinculado")})
+            if ident:
+                msg += " Se reconocieron en el inventario: %s." % ", ".join(ident)
             flash(msg, "ok")
             return redirect(url_for("compra_detalle", gcid=gcid))
         if gc:

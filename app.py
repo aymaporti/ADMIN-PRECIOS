@@ -480,9 +480,58 @@ def revertir_consumo(ingreso_id):
 
 # ============================================================ compras / costo unitario
 def refrescar_costo_unitario(insumo_id):
-    u = q1("SELECT costo_unitario, unidad FROM compras WHERE insumo_id=? ORDER BY fecha DESC, id DESC LIMIT 1", insumo_id)
+    """El costo vigente es el del último movimiento de precio: la última compra real o un ajuste manual posterior.
+    El costo cargado como «stock inicial» solo vale mientras no haya compras ni ajustes."""
+    u = q1("SELECT costo_unitario, fecha FROM compras WHERE insumo_id=? ORDER BY fecha DESC, id DESC LIMIT 1", insumo_id)
+    m = q1("SELECT costo_unitario, fecha FROM insumo_precios WHERE insumo_id=? AND origen='manual' "
+           "ORDER BY fecha DESC, id DESC LIMIT 1", insumo_id)
+    if m and (not u or m["fecha"] > u["fecha"]):
+        u = m  # con la misma fecha manda la compra (es un hecho registrado)
+    if not u:
+        u = q1("SELECT costo_unitario, fecha FROM insumo_precios WHERE insumo_id=? AND origen='inicial' "
+               "ORDER BY fecha DESC, id DESC LIMIT 1", insumo_id)
     if u:
         db().execute("UPDATE insumos SET costo_unitario=? WHERE id=?", (u["costo_unitario"], insumo_id))
+
+
+def _norm(txt):
+    """Nombre sin tildes, mayúsculas ni signos: 'Lima 100/180' y 'lima 100 180' se reconocen como lo mismo."""
+    import unicodedata
+    t = unicodedata.normalize("NFD", str(txt or "").lower())
+    t = "".join(ch for ch in t if unicodedata.category(ch) != "Mn")
+    return re.sub(r"[^a-z0-9]+", " ", t).strip()
+
+
+def buscar_insumos(nombre, excluir_id=None):
+    """Devuelve (exactos, parecidos) entre los insumos existentes (activos y archivados), sin crear nada.
+    Exacto: mismo nombre ignorando tildes, mayúsculas, signos y orden de palabras. Parecido: muy similar o uno contiene al otro."""
+    import difflib
+    n = _norm(nombre)
+    if not n:
+        return [], []
+    toks = sorted(n.split())
+    exactos, parecidos = [], []
+    for r in q("SELECT * FROM insumos"):
+        if excluir_id and r["id"] == excluir_id:
+            continue
+        o = _norm(r["nombre"])
+        if not o:
+            continue
+        if o == n or sorted(o.split()) == toks:
+            exactos.append(r)
+            continue
+        corto, largo = (n, o) if len(n) <= len(o) else (o, n)
+        if (len(corto) >= 4 and corto in largo) or difflib.SequenceMatcher(None, n, o).ratio() >= 0.84:
+            parecidos.append(r)
+    return exactos, parecidos
+
+
+def ajustar_precio_manual(insumo_id, costo, fecha=None, nota=None, origen="manual"):
+    """Cambia el costo por unidad a mano y deja el cambio en el historial (las compras anteriores no se tocan)."""
+    f = iso(fecha or hoy())
+    db().execute("INSERT INTO insumo_precios(insumo_id,fecha,costo_unitario,origen,nota) VALUES(?,?,?,?,?)",
+                 (insumo_id, f, costo, origen, nota))
+    db().execute("UPDATE insumos SET costo_unitario=? WHERE id=?", (costo, insumo_id))
 
 
 def registrar_compra(insumo, fecha, precio, cantidad, proveedor, obs, como_gasto=True, medio=None):
@@ -498,6 +547,9 @@ def registrar_compra(insumo, fecha, precio, cantidad, proveedor, obs, como_gasto
         db().execute("UPDATE compras SET gasto_id=? WHERE id=?", (gid, cid))
     db().execute("UPDATE insumos SET cantidad_disponible=cantidad_disponible+? WHERE id=?", (cantidad, insumo["id"]))
     refrescar_costo_unitario(insumo["id"])
+    ult = q1("SELECT id FROM compras WHERE insumo_id=? ORDER BY fecha DESC, id DESC LIMIT 1", insumo["id"])
+    if ult and ult["id"] == cid:  # una compra real siempre deja su precio como costo actual
+        db().execute("UPDATE insumos SET costo_unitario=? WHERE id=?", (cu, insumo["id"]))
     return cid
 
 
@@ -890,45 +942,58 @@ def register(app):
         cats = [r["nombre"] for r in q("SELECT nombre FROM categorias WHERE tipo='material' ORDER BY id")]
         if request.method == "POST":
             f = request.form
+            dudas = []
             try:
                 nombre = f.get("nombre", "").strip()
+                if not nombre:
+                    raise ValueError("Escribí el nombre del insumo.")
                 unidad = f.get("unidad", "").strip()
-                if not nombre or not unidad:
-                    raise ValueError("Completá el nombre y la unidad de medida.")
-                if not any(ch.isalpha() for ch in unidad):
+                if unidad and not any(ch.isalpha() for ch in unidad):
                     raise ValueError("La unidad es cómo medís el producto (por ejemplo ml, g, unidades o pares), no un número. "
                                      "La cantidad va en su propio campo.")
+                unidad = unidad or (reg["unidad"] if reg else "") or "unidades"
                 minimo = num(f.get("stock_minimo"), 0, 0)
+                precio = cant = None
                 if iid:
                     disp = num(f.get("cantidad_disponible"), 0, 0)
+                    costo_nuevo = num(f.get("costo_unitario"), None, 0)
                 else:
-                    fecha = pdate(f.get("fecha"))
-                    precio = num(f.get("precio"), None, 0)
                     cant = num(f.get("cantidad"), None, 0)
-                    if not fecha or precio is None or not cant or cant <= 0:
-                        raise ValueError("Completá fecha, precio y cantidad comprada (mayor a 0).")
+                    precio = num(f.get("costo_unitario"), None, 0)  # costo por UNIDAD, no total de una compra
+                ex, par = buscar_insumos(nombre, excluir_id=iid)
+                if iid:
+                    if ex:
+                        raise ValueError("Ya existe otro insumo con ese nombre («%s»). Usá un nombre distinto." % ex[0]["nombre"])
+                elif (ex or par) and not f.get("confirmar_nuevo"):
+                    dudas = list(ex) + list(par)
             except ValueError as e:
                 bad(str(e) if len(str(e)) > 25 else "Revisá los números ingresados.")
-                return render_template("insumo_form.html", reg=f, iid=iid, cats=cats, medios=lista("medios_pago")), 400
-            base = (nombre, f.get("marca", "").strip(), f.get("categoria"), unidad, minimo,
-                    f.get("proveedor", "").strip(), f.get("observaciones", "").strip())
+                return render_template("insumo_form.html", reg=f, iid=iid, cats=cats, medios=lista("medios_pago"), dudas=[]), 400
+            if dudas:
+                return render_template("insumo_form.html", reg=f, iid=iid, cats=cats, medios=lista("medios_pago"), dudas=dudas)
+            base = (nombre, f.get("marca", "").strip(), f.get("categoria") or None, f.get("presentacion", "").strip(), unidad,
+                    minimo, f.get("proveedor", "").strip(), f.get("observaciones", "").strip())
             if iid:
-                db().execute("UPDATE insumos SET nombre=?,marca=?,categoria=?,unidad=?,stock_minimo=?,proveedor=?,observaciones=?,"
-                             "cantidad_disponible=? WHERE id=?", base + (disp, iid))
-                flash("Insumo actualizado. Los costos ya registrados en servicios anteriores no cambian.", "ok")
+                db().execute("UPDATE insumos SET nombre=?,marca=?,categoria=?,presentacion=?,unidad=?,stock_minimo=?,proveedor=?,"
+                             "observaciones=?,cantidad_disponible=? WHERE id=?", base + (disp, iid))
+                if costo_nuevo is not None and (reg["costo_unitario"] is None or abs(costo_nuevo - reg["costo_unitario"]) > 1e-9):
+                    ajustar_precio_manual(iid, costo_nuevo, nota="Ajuste manual desde la edición del insumo")
+                flash("Insumo actualizado. Las compras, el historial de precios y los costos de servicios anteriores no cambian.", "ok")
                 nid = iid
             else:
-                nid = db().execute("INSERT INTO insumos(nombre,marca,categoria,unidad,stock_minimo,proveedor,observaciones) "
-                                   "VALUES(?,?,?,?,?,?,?)", base).lastrowid
-                ins = q1("SELECT * FROM insumos WHERE id=?", nid)
-                registrar_compra(ins, iso(fecha), precio, cant, f.get("proveedor", "").strip(),
-                                 f.get("observaciones", "").strip(), como_gasto=bool(f.get("como_gasto")),
-                                 medio=f.get("medio_pago"))
-                flash("Insumo creado con su primera compra.", "ok")
+                nid = db().execute("INSERT INTO insumos(nombre,marca,categoria,presentacion,unidad,stock_minimo,proveedor,observaciones) "
+                                   "VALUES(?,?,?,?,?,?,?,?)", base).lastrowid
+                # Carga manual: NUNCA crea compra, gasto ni movimiento de dinero.
+                if cant and cant > 0:
+                    db().execute("UPDATE insumos SET cantidad_disponible=? WHERE id=?", (cant, nid))
+                if precio is not None:
+                    ajustar_precio_manual(nid, precio, nota="Stock inicial / carga manual (no es una compra)", origen="inicial")
+                flash("Insumo guardado en el inventario como stock inicial / carga manual. No se registró ninguna compra ni gasto. "
+                      "Cuando compres este producto, registrá la compra real desde su ficha.", "ok")
             db().commit()
             return redirect(url_for("insumo_detalle", iid=nid))
-        return render_template("insumo_form.html", reg=dict(reg) if reg else {"fecha": iso(hoy()), "como_gasto": 1},
-                               iid=iid, cats=cats, medios=lista("medios_pago"))
+        return render_template("insumo_form.html", reg=dict(reg) if reg else {},
+                               iid=iid, cats=cats, medios=lista("medios_pago"), dudas=[])
 
     @app.route("/inventario/<int:iid>")
     @login_required
@@ -938,22 +1003,24 @@ def register(app):
             abort(404)
         compras = q("SELECT c.*, (SELECT gc_id FROM gasto_items WHERE compra_id=c.id LIMIT 1) gc_id "
                     "FROM compras c WHERE insumo_id=? ORDER BY fecha DESC, id DESC", iid)
-        cron = list(reversed(compras))
-        for i, c in enumerate(cron):
-            c = dict(c)
-        hist = []
-        prev = None
-        for c in cron:
-            d = dict(c)
-            d["var"] = ((c["costo_unitario"] / prev - 1) * 100) if prev else None
-            prev = c["costo_unitario"]
-            hist.append(d)
+        ajustes = q("SELECT * FROM insumo_precios WHERE insumo_id=?", iid)
+        eventos = [dict(c, origen="compra") for c in compras] + [dict(a, precio_total=None, cantidad=None,
+                                                                        unidad=None, proveedor=None, gc_id=None) for a in ajustes]
+        eventos.sort(key=lambda e: (e["fecha"], 0 if e["origen"] == "compra" else 1, e["id"]))
+        hist, prev = [], None
+        for e in eventos:
+            e["var"] = ((e["costo_unitario"] / prev - 1) * 100) if prev else None
+            prev = e["costo_unitario"]
+            hist.append(e)
+        cmp_precios = None
+        if len(hist) >= 2:
+            cmp_precios = {"antes": hist[-2], "ahora": hist[-1], "var": hist[-1]["var"]}
         usado = q1("SELECT COALESCE(SUM(cantidad),0) c, COALESCE(SUM(costo),0) t FROM consumos WHERE insumo_id=?", iid)
         en_recetas = q("""SELECT s.nombre, r.cantidad, r.estimado FROM receta r JOIN servicios s ON s.id=r.servicio_id
                           WHERE r.insumo_id=?""", iid)
         mx = max([h["costo_unitario"] for h in hist] + [1])
         return render_template("insumo_detalle.html", ins=ins, hist=list(reversed(hist)), grafico=hist, mx=mx, usado=usado,
-                               en_recetas=en_recetas, medios=lista("medios_pago"))
+                               en_recetas=en_recetas, medios=lista("medios_pago"), cmp=cmp_precios)
 
     @app.post("/inventario/<int:iid>/compra")
     @login_required
@@ -1018,13 +1085,38 @@ def register(app):
         flash("Compra eliminada (se descontó del stock y del gasto).", "ok")
         return redirect(url_for("insumo_detalle", iid=c["insumo_id"]))
 
-    @app.post("/inventario/<int:iid>/eliminar")
+    def asociados_insumo(iid):
+        """Cuántos registros dependen de este insumo (si hay alguno, no se borra: se desactiva)."""
+        return {
+            "compras": q1("SELECT COUNT(*) n FROM compras WHERE insumo_id=?", iid)["n"],
+            "consumos": q1("SELECT COUNT(*) n FROM consumos WHERE insumo_id=?", iid)["n"],
+            "recetas": q1("SELECT COUNT(*) n FROM receta WHERE insumo_id=?", iid)["n"],
+            "lineas": q1("SELECT COUNT(*) n FROM gasto_items WHERE insumo_id=?", iid)["n"],
+            "ajustes": q1("SELECT COUNT(*) n FROM insumo_precios WHERE insumo_id=?", iid)["n"]}
+
+    @app.route("/inventario/<int:iid>/eliminar", methods=["GET", "POST"])
     @login_required
     def insumo_del(iid):
-        # Se archiva: los servicios y consumos históricos conservan nombre y costo.
+        ins = q1("SELECT * FROM insumos WHERE id=?", iid)
+        if not ins:
+            abort(404)
+        aso = asociados_insumo(iid)
+        con_historia = sum(aso.values()) > 0
+        if request.method == "GET":
+            return render_template("insumo_eliminar.html", ins=ins, aso=aso, con_historia=con_historia)
+        accion = request.form.get("accion", "desactivar")
+        if accion == "eliminar":
+            if con_historia:
+                bad("Este insumo tiene compras, consumos o recetas asociadas, así que no se puede eliminar. Podés desactivarlo.")
+                return redirect(url_for("insumo_del", iid=iid))
+            db().execute("DELETE FROM insumos WHERE id=?", (iid,))
+            db().commit()
+            flash("Insumo eliminado (no tenía compras, consumos ni recetas).", "ok")
+            return redirect(url_for("inventario"))
+        # desactivar (archivar): se conserva todo el historial; los servicios y consumos mantienen nombre y costo
         db().execute("UPDATE insumos SET activo=0 WHERE id=?", (iid,))
         db().commit()
-        flash("Insumo archivado. Se conserva todo su historial; podés restaurarlo desde «Ver archivados».", "ok")
+        flash("Insumo desactivado. Se conserva todo su historial; podés restaurarlo desde «Ver archivados».", "ok")
         return redirect(url_for("inventario"))
 
     @app.post("/inventario/<int:iid>/restaurar")

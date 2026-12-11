@@ -186,8 +186,18 @@ def _mig_esculpidas_en_pies(c):
         c.execute("INSERT INTO servicios(nombre,grupo) VALUES(?,?)", ("Esculpidas en pies", "esculpidas"))
 
 
+def _mig_inventario(c):
+    """Versión 4: «presentación» del insumo y registro de cambios manuales de precio (el historial de compras no se toca)."""
+    agregar_columna(c, "insumos", "presentacion", "TEXT")
+    c.execute("""CREATE TABLE IF NOT EXISTS insumo_precios(
+      id INTEGER PRIMARY KEY, insumo_id INTEGER NOT NULL, fecha TEXT NOT NULL, costo_unitario REAL NOT NULL,
+      origen TEXT NOT NULL DEFAULT 'manual', nota TEXT, creado TEXT DEFAULT CURRENT_TIMESTAMP)""")
+    c.execute("CREATE INDEX IF NOT EXISTS i_ip_insumo ON insumo_precios(insumo_id, fecha)")
+
+
 MIGRACIONES = [(2, "Ingresos de la web de turnos (revisión manual)", _mig_web_turnos),
-               (3, "Servicio «Esculpidas en pies» (vacío)", _mig_esculpidas_en_pies)]
+               (3, "Servicio «Esculpidas en pies» (vacío)", _mig_esculpidas_en_pies),
+               (4, "Inventario: presentación y ajustes manuales de precio", _mig_inventario)]
 VERSION_BASE = 1
 
 
