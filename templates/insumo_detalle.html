@@ -1,15 +1,15 @@
 {% extends 'base.html' %}{% import '_m.html' as m with context %}{% block title %}{{ ins.nombre }}{% endblock %}
 {% block content %}
-<div class="head"><div><h1>{{ ins.nombre }}{% if not ins.activo %} <span class="badge b-info">Archivado</span>{% endif %}</h1><div class="muted">{{ ins.marca or '' }}{{ ' · ' if ins.marca and ins.categoria }}{{ ins.categoria or '' }}</div></div>
+<div class="head"><div><h1>{{ ins.nombre }}{% if not ins.activo %} <span class="badge b-info">Archivado</span>{% endif %}</h1><div class="muted">{{ ins.marca or '' }}{{ ' · ' if ins.marca and ins.categoria }}{{ ins.categoria or '' }}{{ ' · ' if (ins.marca or ins.categoria) and ins.presentacion }}{{ ins.presentacion or '' }}</div></div>
 <div class="row"><a class="btn ghost sm" href="{{ url_for('insumo_form', iid=ins.id) }}">{{ m.icon('edit') }}Editar</a><a class="btn ghost sm" href="{{ url_for('inventario') }}">Volver</a></div></div>
 <div class="grid kpis">
 <div class="kpi"><div class="l">Disponible</div><div class="v {{ 'err' if ins.cantidad_disponible < 0 }}">{{ ins.cantidad_disponible|n }} {{ ins.unidad }}</div>{% if ins.stock_minimo > 0 and ins.cantidad_disponible <= ins.stock_minimo %}<div class="s err">Por agotarse (aviso en {{ ins.stock_minimo|n }})</div>{% endif %}</div>
-<div class="kpi"><div class="l">Costo por {{ ins.unidad }}</div><div class="v">{{ ins.costo_unitario|ars(2) }}</div><div class="s">de la última compra</div></div>
+<div class="kpi"><div class="l">Costo por {{ ins.unidad }}</div><div class="v">{{ ins.costo_unitario|ars(2) }}</div><div class="s">{% if cmp %}antes {{ cmp.antes.costo_unitario|ars(2) }} ({{ cmp.antes.fecha|fecha }}){% if cmp.var is not none %} · <b class="{{ 'err' if cmp.var > 0 else 'ok' }}">{{ '+' if cmp.var > 0 }}{{ cmp.var|n(1) }}%</b>{% endif %}{% else %}del último precio registrado{% endif %}</div></div>
 <div class="kpi"><div class="l">Valor en stock</div><div class="v">{{ ((ins.cantidad_disponible * ins.costo_unitario) if ins.costo_unitario is not none else none)|ars }}</div></div>
 <div class="kpi"><div class="l">Usado en servicios</div><div class="v">{{ usado.c|n }} {{ ins.unidad }}</div><div class="s">costo {{ usado.t|ars }}</div></div></div>
 
-<div class="card" style="margin-top:16px"><h2>Registrar nueva compra</h2>
-<p class="small muted">Suma al stock y actualiza el costo por {{ ins.unidad }}. El precio anterior queda en el historial.</p>
+<div class="card" style="margin-top:16px"><h2>Registrar compra real</h2>
+<p class="small muted">Es una compra de verdad: suma las unidades al stock que ya tenés, actualiza el costo por {{ ins.unidad }} y (si lo dejás tildado) se registra como gasto. El precio anterior queda en el historial.</p>
 <form method="post" action="{{ url_for('compra_nueva', iid=ins.id) }}" class="form two">{{ m.csrf() }}
 {{ m.field('Fecha','fecha',hoy,'date',req=True) }}
 {{ m.field('Precio pagado ($)','precio','','number',req=True) }}
@@ -24,7 +24,7 @@
 {% if grafico|length > 1 %}<p class="small muted">Costo por {{ ins.unidad }} en cada compra:</p>
 <div class="chart" style="height:110px">{% for c in grafico %}<div class="c" title="{{ c.fecha|fecha }}: {{ c.costo_unitario|ars(2) }}"><div class="bars"><div class="bar bi" style="height:{{ (c.costo_unitario / mx * 100)|round }}%;max-width:28px;width:70%"></div></div><div class="e">{{ c.fecha[5:7] }}/{{ c.fecha[2:4] }}</div></div>{% endfor %}</div>{% endif %}
 {% if hist %}<div class="tw"><table class="stack"><thead><tr><th>Fecha</th><th class="num">Precio</th><th class="num">Cantidad</th><th class="num">Costo/{{ ins.unidad }}</th><th class="num">Variación</th><th></th></tr></thead><tbody>
-{% for c in hist %}<tr><td data-l="Fecha">{{ c.fecha|fecha }}{% if c.proveedor %}<div class="small muted">{{ c.proveedor }}</div>{% endif %}{% if c.gc_id %}<div class="small"><a href="{{ url_for('compra_detalle', gcid=c.gc_id) }}">Parte de una compra con varios productos</a></div>{% endif %}</td>
+{% for c in hist %}{% if c.origen != 'compra' %}<tr><td data-l="Fecha">{{ c.fecha|fecha }}<div class="small muted">{{ 'Stock inicial / carga manual (no es una compra)' if c.origen == 'inicial' else 'Ajuste manual de precio' }}</div></td><td data-l="Precio" class="num">—</td><td data-l="Cantidad" class="num">—</td><td data-l="Costo/{{ ins.unidad }}" class="num">{{ c.costo_unitario|ars(2) }}</td><td data-l="Variación" class="num">{% if c.var is none %}—{% else %}<span class="{{ 'err' if c.var > 0 else 'ok' }}">{{ '+' if c.var > 0 }}{{ c.var|n(1) }}%</span>{% endif %}</td><td></td></tr>{% else %}<tr><td data-l="Fecha">{{ c.fecha|fecha }}{% if c.proveedor %}<div class="small muted">{{ c.proveedor }}</div>{% endif %}{% if c.gc_id %}<div class="small"><a href="{{ url_for('compra_detalle', gcid=c.gc_id) }}">Parte de una compra con varios productos</a></div>{% endif %}</td>
 <td data-l="Precio" class="num">{{ c.precio_total|ars }}</td><td data-l="Cantidad" class="num">{{ c.cantidad|n }} {{ c.unidad }}</td>
 <td data-l="Costo/{{ ins.unidad }}" class="num">{{ c.costo_unitario|ars(2) }}</td>
 <td data-l="Variación" class="num">{% if c.var is none %}—{% else %}<span class="{{ 'err' if c.var > 0 else 'ok' }}">{{ '+' if c.var > 0 }}{{ c.var|n(1) }}%</span>{% endif %}</td>
@@ -32,11 +32,11 @@
 <form method="post" action="{{ url_for('compra_edit', cid=c.id) }}" class="form" style="margin-top:8px;min-width:230px;text-align:left">{{ m.csrf() }}
 {{ m.field('Fecha','fecha',c.fecha,'date') }}{{ m.field('Precio ($)','precio',c.precio_total,'number') }}{{ m.field('Cantidad','cantidad',c.cantidad,'number') }}
 <button class="btn sm">Guardar corrección</button></form></details>
-{{ m.del(url_for('compra_del', cid=c.id), '¿Eliminar esta compra? Se resta del stock y del gasto asociado.') }}</td></tr>{% endfor %}</tbody></table></div>
-{% else %}<div class="empty">Sin compras registradas.</div>{% endif %}</div>
+{{ m.del(url_for('compra_del', cid=c.id), '¿Eliminar esta compra? Se resta del stock y del gasto asociado.') }}</td></tr>{% endif %}{% endfor %}</tbody></table></div>
+{% else %}<div class="empty">Sin compras registradas todavía. Podés registrar la primera arriba.</div>{% endif %}</div>
 
 <div class="card"><h2>Dónde se usa</h2>
 {% if en_recetas %}<p class="small muted">Servicios que llevan este insumo:</p><ul>{% for r in en_recetas %}<li>{{ r.nombre }}: {{ r.cantidad|n }} {{ ins.unidad }} por servicio {% if r.estimado %}{{ m.estado('est') }}{% endif %}</li>{% endfor %}</ul>
 {% else %}<p class="muted">Todavía no está asignado a ningún servicio. Hacelo en «Consumo de materiales».</p>{% endif %}
 {% if ins.activo %}<hr style="border:0;border-top:1px solid var(--line)">
-{{ m.del(url_for('insumo_del', iid=ins.id), '¿Eliminar este insumo? Se archiva: se conservan los servicios y costos históricos.', 'Eliminar insumo') }} <span class="small muted">Eliminar (se archiva, no se pierde historial)</span>{% endif %}</div>{% endblock %}
+<a class="btn ghost sm" href="{{ url_for('insumo_del', iid=ins.id) }}">Eliminar o desactivar este insumo</a> <span class="small muted">Antes te muestro qué tiene asociado.</span>{% endif %}</div>{% endblock %}

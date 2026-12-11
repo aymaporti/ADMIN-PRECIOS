@@ -2,7 +2,7 @@
 {% block content %}
 <div class="head"><h1>Inventario de materiales</h1><div class="row"><a class="btn gold" href="{{ url_for('insumo_form') }}">{{ m.icon('plus') }}Nuevo insumo</a>
 <a class="btn ghost sm" href="{{ url_for('exportar', nombre='inventario') }}">{{ m.icon('dl') }}CSV</a></div></div>
-{{ m.help('Todos los productos que usás para trabajar. Al crear un insumo cargás su <b>primera compra</b>; después registrás nuevas compras desde su ficha y el sistema guarda el historial de precios. El <b>costo por unidad</b> sale de la última compra (precio ÷ cantidad).') }}
+{{ m.help('Todos los productos que usás para trabajar. Podés crear un insumo como <b>stock inicial / carga manual</b>, sin compra ni gasto (solo el nombre es obligatorio). Las <b>compras reales</b> se registran desde la ficha o desde Gastos → Nueva compra, y el sistema guarda el historial de precios. El <b>costo por unidad</b> sale de la última compra (precio ÷ cantidad).') }}
 <div class="kpi" style="margin-bottom:14px"><div class="l">Valor total del inventario</div><div class="v">{{ inv|ars }}</div>{% if sin %}<div class="s">{{ m.estado('pend') }} {{ sin }} insumo(s) sin costo</div>{% endif %}</div>
 <form class="filters" method="get">
 <div><label for="q">Buscar</label><input id="q" name="q" value="{{ q }}" placeholder="Nombre o marca"></div>
@@ -17,5 +17,5 @@
 <td data-l="Costo por unidad" class="num">{% if r.costo_unitario is not none %}{{ r.costo_unitario|ars(2) }} / {{ r.unidad }}{% else %}{{ m.estado('pend') }}{% endif %}</td>
 <td data-l="Valor" class="num">{{ ((r.cantidad_disponible * r.costo_unitario) if r.costo_unitario is not none else none)|ars }}</td>
 <td class="acts nowrap">{% if arch %}<form class="inline" method="post" action="{{ url_for('insumo_restore', iid=r.id) }}">{{ m.csrf() }}<button class="btn sm ghost">Restaurar</button></form>
-{% else %}{{ m.editbtn(url_for('insumo_form', iid=r.id)) }}{{ m.del(url_for('insumo_del', iid=r.id), '¿Eliminar este insumo? Se archiva: los servicios y costos históricos no se borran y podés restaurarlo.') }}{% endif %}</td></tr>{% endfor %}</tbody></table>
+{% else %}{{ m.editbtn(url_for('insumo_form', iid=r.id)) }}<a class="btn-icon danger" href="{{ url_for('insumo_del', iid=r.id) }}" title="Eliminar o desactivar" aria-label="Eliminar o desactivar">{{ m.icon('trash') }}</a>{% endif %}</td></tr>{% endfor %}</tbody></table>
 {% else %}<div class="empty">{{ 'No hay insumos archivados.' if arch else 'Todavía no cargaste insumos. Empezá con «Nuevo insumo».' }}</div>{% endif %}</div>{% endblock %}

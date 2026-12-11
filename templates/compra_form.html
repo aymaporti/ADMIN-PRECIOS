@@ -3,18 +3,19 @@
 <div class="linea" data-linea>
 <div class="w-nom"><label>Producto *<input name="it_nombre" value="{{ v.get('nombre') or '' }}" placeholder="Ej: Lima 100/180" maxlength="120"></label></div>
 <div class="w-cat"><label>Categoría<select name="it_categoria">{% for c in (cats or ['Otros']) %}<option value="{{ c }}" {{ 'selected' if c == v.get('categoria') }}>{{ c }}</option>{% endfor %}</select></label></div>
-<div class="w-ins"><label>Inventario<select name="it_insumo" data-insumo><option value="">No es de inventario</option>{% for i in insumos %}<option value="{{ i.id }}" data-unidad="{{ i.unidad }}" {{ 'selected' if v.get('insumo_id')|string == i.id|string }}>{{ i.nombre }}{{ ' · ' ~ i.marca if i.marca }} ({{ i.unidad }})</option>{% endfor %}</select></label></div>
+<div class="w-ins"><label>Inventario<select name="it_insumo" data-insumo><option value="">No es de inventario (gasto)</option><option value="auto" {{ 'selected' if v.get('insumo_id')|string == 'auto' }}>Material: buscar en el inventario o crear</option><option value="nuevo" {{ 'selected' if v.get('insumo_id')|string == 'nuevo' }}>Material nuevo (crear en el inventario)</option>{% for i in insumos %}<option value="{{ i.id }}" data-unidad="{{ i.unidad }}" {{ 'selected' if v.get('insumo_id')|string == i.id|string }}>{{ i.nombre }}{{ ' · ' ~ i.marca if i.marca }} ({{ i.unidad }})</option>{% endfor %}</select></label></div>
 <div class="w-pre"><label>Precio unit. ($) *<input name="it_precio" type="number" step="any" min="0" inputmode="decimal" value="{{ v.get('precio_unit') if v.get('precio_unit') is not none else '' }}" data-precio></label></div>
 <div class="w-can"><label>Cantidad *<input name="it_cant" type="number" step="any" min="0" inputmode="decimal" value="{{ v.get('cantidad') if v.get('cantidad') is not none else '' }}" data-cant></label></div>
 <div class="w-sub"><label>Subtotal<output class="sub" data-sub>$ 0</output></label></div>
 <div class="w-del"><button type="button" class="btn-icon danger" data-quitar title="Quitar este producto" aria-label="Quitar este producto">{{ m.icon('trash') }}</button></div>
+{% if v.get('duda') %}<div class="w-duda err small" role="alert" style="flex:1 1 100%">{{ v.get('duda') }}</div>{% endif %}
 <div class="w-fac" data-factor-box {% if not v.get('insumo_id') %}hidden{% endif %}><label>Cuánto suma al stock cada unidad comprada <span data-unidad-txt></span><input name="it_factor" type="number" step="any" min="0" inputmode="decimal" value="{{ v.get('factor') or 1 }}">
 <span class="hint">Dejalo en 1 si el insumo se mide igual que lo que comprás. Ej: comprás 2 frascos de 15 ml y el insumo está en ml → poné 15 (suma 30 ml).</span></label></div>
 </div>
 {% endmacro %}
 {% block content %}
 <div class="head"><h1>{{ 'Editar compra' if gcid else 'Nueva compra' }}</h1></div>
-{{ m.help('Cargá <b>uno o varios productos</b> en una misma compra: el subtotal (precio × cantidad) y el <b>total</b> se calculan solos. Si un producto es un <b>insumo del inventario</b>, elegilo en «Inventario»: suma al stock y actualiza su costo. Cada compra se cuenta <b>una sola vez</b>: lo que va a inventario no se vuelve a cargar como gasto.') }}
+{{ m.help('Cargá <b>uno o varios productos</b> en una misma compra: el subtotal (precio × cantidad) y el <b>total</b> se calculan solos. Si un producto es un <b>insumo del inventario</b>, elegilo en «Inventario»: suma al stock y actualiza su costo. Con «Material: buscar o crear» el sistema lo busca por nombre y, si no existe, lo crea; si hay uno parecido te pregunta antes. Cada compra se cuenta <b>una sola vez</b>: lo que va a inventario no se vuelve a cargar como gasto.') }}
 <form method="post" class="form" id="form-compra">{{ m.csrf() }}
 <div class="card form two">
 {{ m.field('Fecha','fecha',cab.get('fecha'),'date',req=True) }}

@@ -1,24 +1,28 @@
 {% extends 'base.html' %}{% import '_m.html' as m with context %}{% block title %}{{ 'Editar' if iid else 'Nuevo' }} insumo{% endblock %}
 {% block content %}
 <div class="head"><h1>{{ 'Editar insumo' if iid else 'Nuevo insumo' }}</h1></div>
-{% if not iid %}{{ m.help('Ejemplo ilustrativo (no se carga): gel de 30 ml comprado a $12.000 → el sistema calcula <b>$400 por ml</b>. Cargá acá los datos reales de tu compra.') }}
-{% else %}{{ m.help('Acá corregís los datos del insumo. Para registrar una <b>nueva compra</b> usá su ficha. Si cambiás la cantidad disponible, es porque contaste el stock y lo ajustás a mano.') }}{% endif %}
+{% if not iid %}{{ m.help('Solo el <b>nombre</b> es obligatorio. Si todavía no sabés el precio o la cantidad, guardalo igual y lo completás después. Aunque cargues stock y costo, <b>no se crea ninguna compra ni gasto</b>: es una carga manual. Las compras reales se registran desde la ficha del insumo y recién ahí se genera el gasto.') }}
+{% else %}{{ m.help('Acá corregís los datos del insumo. Las compras y el historial de precios <b>no se borran</b>. Para registrar una <b>compra real</b> (con gasto) usá su ficha. Si cambiás la cantidad disponible es porque contaste el stock y lo ajustás a mano.') }}{% endif %}
+{% if dudas %}<div class="card" style="border-left:4px solid var(--gold,#b89560)"><h2>¿Es alguno de estos?</h2>
+<p>Ya tenés en el inventario productos con un nombre igual o parecido a «<b>{{ reg.get('nombre') }}</b>». Para no duplicar, fijate si es el mismo:</p>
+<ul>{% for d in dudas %}<li><a href="{{ url_for('insumo_detalle', iid=d.id) }}"><b>{{ d.nombre }}</b></a>{{ ' · ' ~ d.marca if d.marca }}{{ ' · ' ~ d.presentacion if d.presentacion }} ({{ d.unidad }}){% if not d.activo %} <span class="badge b-info">Archivado</span>{% endif %}</li>{% endfor %}</ul>
+<p class="small muted">Si es el mismo, abrilo y registrá la compra real desde su ficha. Si es otro producto distinto, creá uno nuevo igual.</p></div>{% endif %}
 <form method="post" class="card form two">{{ m.csrf() }}
 {{ m.field('Nombre','nombre',reg.get('nombre'),req=True) }}
-{{ m.field('Marca','marca',reg.get('marca')) }}
-{{ m.select('Categoría','categoria',cats,reg.get('categoria')) }}
-<div><label for="unidad">Unidad de medida *</label><input id="unidad" name="unidad" list="unidades" value="{{ reg.get('unidad') or '' }}" required placeholder="ml, g, unidades…"><datalist id="unidades"><option>ml</option><option>g</option><option>unidades</option><option>pares</option><option>metros</option></datalist><span class="hint">Cómo medís este producto: ml, g, unidades, pares… (no un número; la cantidad va en su propio campo).</span></div>
+{{ m.field('Marca (opcional)','marca',reg.get('marca')) }}
+{{ m.select('Categoría (opcional)','categoria',cats,reg.get('categoria')) }}
+{{ m.field('Presentación (opcional)','presentacion',reg.get('presentacion'),hint='Cómo viene el producto: frasco de 15 ml, caja x 100, pote de 500 g…') }}
+<div><label for="unidad">Unidad de medida (opcional)</label><input id="unidad" name="unidad" list="unidades" value="{{ reg.get('unidad') or '' }}" placeholder="ml, g, unidades…"><datalist id="unidades"><option>ml</option><option>g</option><option>unidades</option><option>pares</option><option>metros</option></datalist><span class="hint">Cómo medís este producto: ml, g, unidades, pares… Si la dejás vacía se usa «unidades» y la podés cambiar después.</span></div>
 {% if not iid %}
-{{ m.field('Fecha de compra','fecha',reg.get('fecha'),'date',req=True) }}
-{{ m.field('Precio pagado ($)','precio',reg.get('precio'),'number',req=True,hint='Precio total de lo que compraste.') }}
-{{ m.field('Cantidad comprada','cantidad',reg.get('cantidad'),'number',req=True,hint='Cuántas unidades de medida trae (ej. 30 si es un gel de 30 ml).') }}
-{{ m.select('Medio de pago','medio_pago',medios,reg.get('medio_pago')) }}
-<label class="chk span2"><input type="checkbox" name="como_gasto" value="1" {{ 'checked' if reg.get('como_gasto') }}> Registrar esta compra también como gasto<span class="hint" style="margin-left:6px">(desmarcalo si ya lo tenías antes de usar la app)</span></label>
+<div class="span2" style="border-top:1px solid var(--line,#e6dccb);padding-top:10px"><b>Stock inicial / carga manual</b><div class="small muted">Esto <b>no es una compra</b>: no genera gasto ni movimiento de dinero. Solo deja el producto cargado en el inventario.</div></div>
+{{ m.field('Stock inicial (opcional)','cantidad',reg.get('cantidad'),'number',hint='Cuánto tenés hoy de este producto.') }}
+{{ m.field('Costo por unidad ($, opcional)','costo_unitario',reg.get('costo_unitario'),'number',hint='Cuánto te cuesta cada ml, g o unidad. Queda como costo actual. Ejemplo ilustrativo (no se carga): gel de 30 ml a $12.000 → $400 por ml.') }}
 {% else %}
 {{ m.field('Cantidad disponible','cantidad_disponible',reg.get('cantidad_disponible'),'number',hint='Stock actual. Cambialo solo para corregirlo tras un conteo.') }}
+{{ m.field('Costo actual por unidad ($)','costo_unitario',reg.get('costo_unitario'),'number',hint='Opcional. Si lo cambiás, el precio anterior queda en el historial. Para una compra nueva usá la ficha.') }}
 {% endif %}
 {{ m.field('Avisar cuando quede esta cantidad o menos','stock_minimo',reg.get('stock_minimo') or 0,'number',hint='0 = sin aviso.') }}
 {{ m.field('Proveedor (opcional)','proveedor',reg.get('proveedor')) }}
 <div class="span2"><label for="observaciones">Observaciones</label><textarea id="observaciones" name="observaciones" rows="2">{{ reg.get('observaciones') or '' }}</textarea></div>
-<div class="span2 row"><button class="btn gold">Guardar</button><a class="btn ghost" href="{{ url_for('inventario') }}">Cancelar</a></div>
+<div class="span2 row">{% if dudas %}<button class="btn gold" name="confirmar_nuevo" value="1">Es otro producto: crear igual</button>{% else %}<button class="btn gold">Guardar</button>{% endif %}<a class="btn ghost" href="{{ url_for('inventario') }}">Cancelar</a></div>
 </form>{% endblock %}

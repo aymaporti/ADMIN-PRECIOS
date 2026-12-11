@@ -1,0 +1,20 @@
+{% extends 'base.html' %}{% import '_m.html' as m with context %}{% block title %}Eliminar insumo{% endblock %}
+{% block content %}
+<div class="head"><h1>Eliminar «{{ ins.nombre }}»</h1></div>
+{% if con_historia %}
+{{ m.help('Este insumo <b>tiene historia</b>, así que no se borra: se <b>desactiva</b>. Desaparece de las listas y de las compras nuevas, pero conserva todas sus compras, gastos, consumos y costos anteriores, y lo podés restaurar cuando quieras.') }}
+<div class="card"><h2>Lo que tiene asociado</h2><ul>
+{% if aso.compras %}<li><b>{{ aso.compras }}</b> compra(s) registrada(s)</li>{% endif %}
+{% if aso.lineas %}<li><b>{{ aso.lineas }}</b> línea(s) de compras con varios productos</li>{% endif %}
+{% if aso.consumos %}<li><b>{{ aso.consumos }}</b> consumo(s) en servicios realizados</li>{% endif %}
+{% if aso.recetas %}<li>Está en <b>{{ aso.recetas }}</b> receta(s) de servicios</li>{% endif %}
+{% if aso.ajustes %}<li><b>{{ aso.ajustes }}</b> ajuste(s) manual(es) de precio</li>{% endif %}</ul>
+<p class="small muted">Stock actual: {{ ins.cantidad_disponible|n }} {{ ins.unidad }}.</p>
+<form method="post" class="row">{{ m.csrf() }}<input type="hidden" name="accion" value="desactivar"><button class="btn gold">Desactivar (recomendado)</button><a class="btn ghost" href="{{ url_for('insumo_detalle', iid=ins.id) }}">Cancelar</a></form></div>
+{% else %}
+{{ m.help('Este insumo <b>no tiene compras, consumos ni recetas</b>, así que se puede eliminar definitivamente sin afectar ningún historial. Si preferís, también podés solo desactivarlo.') }}
+<div class="card"><p>Se va a eliminar «<b>{{ ins.nombre }}</b>». Esta acción no se puede deshacer.</p>
+<div class="row"><form method="post" data-confirm="¿Eliminar definitivamente «{{ ins.nombre }}»?">{{ m.csrf() }}<input type="hidden" name="accion" value="eliminar"><button class="btn danger">Eliminar definitivamente</button></form>
+<form method="post">{{ m.csrf() }}<input type="hidden" name="accion" value="desactivar"><button class="btn ghost">Solo desactivar</button></form>
+<a class="btn ghost" href="{{ url_for('insumo_detalle', iid=ins.id) }}">Cancelar</a></div></div>
+{% endif %}{% endblock %}
