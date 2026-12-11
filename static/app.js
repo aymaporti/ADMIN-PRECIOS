@@ -113,6 +113,8 @@
       box.hidden = !sel.value;
       var un = op.getAttribute("data-unidad");
       ln.querySelector("[data-unidad-txt]").textContent = (sel.value && un) ? "(en " + un + ")" : "";
+      var ct = op.getAttribute("data-contenido"), fac = ln.querySelector("[name=it_factor]");
+      if (sel.value && ct && fac && (fac.value === "" || Number(fac.value) === 1)) fac.value = ct;  // presentación ya cargada
       var cat = ln.querySelector("[name=it_categoria]");
       if (sel.value) { for (var i = 0; i < cat.options.length; i++) { if (cat.options[i].value === "Materiales") cat.value = "Materiales"; } }
     };
@@ -139,4 +141,25 @@
     });
     recalcular();
   }
+})();
+
+(function () {
+  var f = document.querySelector("form[data-presentacion]");
+  if (!f) return;
+  var out = f.querySelector("[data-resumen]");
+  var v = function (n) { var e = f.elements[n]; if (!e || e.value === "") return null; var x = parseFloat(String(e.value).replace(",", ".")); return isNaN(x) ? null : x; };
+  var fm = function (x) { return (Math.round(x * 100) / 100).toLocaleString("es-AR"); };
+  var calc = function () {
+    var cont = v("contenido_envase"), st = v("stock_envases"), ce = v("costo_envase");
+    var un = (f.elements["unidad"].value || "unidades").trim(), env = (f.elements["envase"].value || "envase").trim();
+    var t = [];
+    var envp = (st === 1 || /s$/i.test(env)) ? env : env + (/[aeiou]$/i.test(env) ? "s" : "es");
+    if (cont && st !== null) t.push(fm(st) + " " + envp + " × " + fm(cont) + " " + un + " = " + fm(st * cont) + " " + un + " en total");
+    else if (cont) t.push(fm(cont) + " " + un + " por " + env);
+    else if (st !== null) t.push(fm(st) + " " + un + " en stock");
+    if (ce !== null) t.push("costo por " + (cont ? un + ": $ " + fm(ce / cont) : "unidad: $ " + fm(ce)) + (cont ? " (envase: $ " + fm(ce) + ")" : ""));
+    out.textContent = t.length ? t.join(" · ") : "completá contenido y stock para ver el total.";
+  };
+  f.addEventListener("input", calc);
+  calc();
 })();
