@@ -494,6 +494,41 @@ def refrescar_costo_unitario(insumo_id):
         db().execute("UPDATE insumos SET costo_unitario=? WHERE id=?", (u["costo_unitario"], insumo_id))
 
 
+def lista_unidades():
+    """Unidades sugeridas (ml, litros, g, kg, unidades, pares…) más las que ya usaste. Se puede escribir cualquier otra."""
+    base = ["ml", "litros", "g", "kg", "unidades", "pares", "paquetes", "cajas", "metros"]
+    usadas = [r["unidad"] for r in q("SELECT DISTINCT unidad FROM insumos WHERE unidad IS NOT NULL AND unidad<>'' ORDER BY unidad")]
+    return base + [u for u in usadas if u not in base]
+
+
+def plural_envase(nombre, n):
+    """«frasco» -> «frascos» (singular si n es 1)."""
+    t = (nombre or "envase").strip() or "envase"
+    if abs(n - 1) < 1e-9 or t.lower().endswith("s"):
+        return t
+    return t + ("s" if t[-1].lower() in "aeiou" else "es")
+
+
+def pres(ins):
+    """Presentación y stock de un insumo para mostrar. El stock se guarda como contenido total (en la unidad del insumo);
+    los envases se calculan dividiendo por el contenido de cada uno. Sin contenido por envase, se cuenta directo en la unidad."""
+    d = dict(ins)
+    cont = d.get("contenido_envase")
+    total, cu = d.get("cantidad_disponible") or 0, d.get("costo_unitario")
+    d["tiene"] = bool(cont and cont > 0)
+    d["envase_n"] = (d.get("envase") or "").strip() or "envase"
+    if d["tiene"]:
+        d["envases"] = total / cont
+        d["envases_txt"] = "%s %s" % (fmt_num(round(d["envases"], 2)), plural_envase(d["envase_n"], d["envases"]))
+        d["cont_txt"] = "%s %s por %s" % (fmt_num(cont), d["unidad"], d["envase_n"])
+        d["costo_envase"] = cu * cont if cu is not None else None
+    else:
+        d["envases"] = None
+        d["costo_envase"] = cu
+    d["total_txt"] = "%s %s" % (fmt_num(round(total, 4)), d["unidad"])
+    return d
+
+
 def _norm(txt):
     """Nombre sin tildes, mayúsculas ni signos: 'Lima 100/180' y 'lima 100 180' se reconocen como lo mismo."""
     import unicodedata
@@ -534,11 +569,12 @@ def ajustar_precio_manual(insumo_id, costo, fecha=None, nota=None, origen="manua
     db().execute("UPDATE insumos SET costo_unitario=? WHERE id=?", (costo, insumo_id))
 
 
-def registrar_compra(insumo, fecha, precio, cantidad, proveedor, obs, como_gasto=True, medio=None):
+def registrar_compra(insumo, fecha, precio, cantidad, proveedor, obs, como_gasto=True, medio=None, envases=None):
+    """cantidad = contenido que entra al stock (en la unidad del insumo); envases = cuántos envases son (solo informativo)."""
     cu = precio / cantidad
     cur = db().execute("""INSERT INTO compras(insumo_id,insumo_nombre,fecha,precio_total,cantidad,unidad,costo_unitario,
-                          proveedor,observaciones) VALUES(?,?,?,?,?,?,?,?,?)""",
-                       (insumo["id"], insumo["nombre"], fecha, precio, cantidad, insumo["unidad"], cu, proveedor, obs))
+                          proveedor,observaciones,envases) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                       (insumo["id"], insumo["nombre"], fecha, precio, cantidad, insumo["unidad"], cu, proveedor, obs, envases))
     cid = cur.lastrowid
     if como_gasto:
         gid = db().execute("""INSERT INTO gastos(fecha,descripcion,categoria,importe,proveedor,medio_pago,tipo,observaciones,compra_id)
@@ -600,6 +636,7 @@ def item_quitar_compra(cid):
 # ============================================================ rutas
 def register(app):
     app.jinja_env.filters.update(ars=ars, n=fmt_num, fecha=fecha_es)
+    app.jinja_env.globals["pres"] = pres
 
     @app.context_processor
     def ctx():
@@ -953,13 +990,28 @@ def register(app):
                                      "La cantidad va en su propio campo.")
                 unidad = unidad or (reg["unidad"] if reg else "") or "unidades"
                 minimo = num(f.get("stock_minimo"), 0, 0)
-                precio = cant = None
-                if iid:
-                    disp = num(f.get("cantidad_disponible"), 0, 0)
-                    costo_nuevo = num(f.get("costo_unitario"), None, 0)
+                cont = num(f.get("contenido_envase"), None, 0)
+                if cont is not None and cont <= 0:
+                    raise ValueError("El contenido de cada envase tiene que ser mayor a 0 (o dejalo vacío).")
+                envase = f.get("envase", "").strip()[:30]
+                cant_total = costo_u = None   # cant_total: contenido total en stock (unidad del insumo); costo_u: costo por unidad
+                k = cont or 1                 # sin contenido por envase, 1 envase = 1 unidad
+                if "stock_envases" in f:
+                    s_nuevo = num(f.get("stock_envases"), None, 0)
+                    s_orig = num(f.get("stock_orig"), None) if iid else None
+                    if s_nuevo is not None and (not iid or s_orig is None or abs(s_nuevo - s_orig) > 1e-9):
+                        cant_total = round(s_nuevo * k, 6)
+                elif iid:
+                    cant_total = num(f.get("cantidad_disponible"), 0, 0)
                 else:
-                    cant = num(f.get("cantidad"), None, 0)
-                    precio = num(f.get("costo_unitario"), None, 0)  # costo por UNIDAD, no total de una compra
+                    cant_total = num(f.get("cantidad"), None, 0)
+                if "costo_envase" in f:
+                    c_nuevo = num(f.get("costo_envase"), None, 0)
+                    c_orig = num(f.get("costo_orig"), None) if iid else None
+                    if c_nuevo is not None and (not iid or c_orig is None or abs(c_nuevo - c_orig) > 1e-9):
+                        costo_u = c_nuevo / k
+                else:
+                    costo_u = num(f.get("costo_unitario"), None, 0)
                 ex, par = buscar_insumos(nombre, excluir_id=iid)
                 if iid:
                     if ex:
@@ -968,32 +1020,36 @@ def register(app):
                     dudas = list(ex) + list(par)
             except ValueError as e:
                 bad(str(e) if len(str(e)) > 25 else "Revisá los números ingresados.")
-                return render_template("insumo_form.html", reg=f, iid=iid, cats=cats, medios=lista("medios_pago"), dudas=[]), 400
+                return render_template("insumo_form.html", reg=f, iid=iid, cats=cats, medios=lista("medios_pago"), dudas=[], unidades=lista_unidades()), 400
             if dudas:
-                return render_template("insumo_form.html", reg=f, iid=iid, cats=cats, medios=lista("medios_pago"), dudas=dudas)
+                return render_template("insumo_form.html", reg=f, iid=iid, cats=cats, medios=lista("medios_pago"), dudas=dudas, unidades=lista_unidades())
             base = (nombre, f.get("marca", "").strip(), f.get("categoria") or None, f.get("presentacion", "").strip(), unidad,
                     minimo, f.get("proveedor", "").strip(), f.get("observaciones", "").strip())
             if iid:
+                # Editar presentación o stock NUNCA crea compras ni gastos, y no toca historiales, recetas ni costos anteriores.
+                # Si no cambiaste el stock, el contenido total queda igual aunque cambies la presentación.
                 db().execute("UPDATE insumos SET nombre=?,marca=?,categoria=?,presentacion=?,unidad=?,stock_minimo=?,proveedor=?,"
-                             "observaciones=?,cantidad_disponible=? WHERE id=?", base + (disp, iid))
-                if costo_nuevo is not None and (reg["costo_unitario"] is None or abs(costo_nuevo - reg["costo_unitario"]) > 1e-9):
-                    ajustar_precio_manual(iid, costo_nuevo, nota="Ajuste manual desde la edición del insumo")
+                             "observaciones=?,contenido_envase=?,envase=? WHERE id=?", base + (cont, envase or None, iid))
+                if cant_total is not None:
+                    db().execute("UPDATE insumos SET cantidad_disponible=? WHERE id=?", (cant_total, iid))
+                if costo_u is not None and (reg["costo_unitario"] is None or abs(costo_u - reg["costo_unitario"]) > 1e-9):
+                    ajustar_precio_manual(iid, costo_u, nota="Ajuste manual desde la edición del insumo")
                 flash("Insumo actualizado. Las compras, el historial de precios y los costos de servicios anteriores no cambian.", "ok")
                 nid = iid
             else:
-                nid = db().execute("INSERT INTO insumos(nombre,marca,categoria,presentacion,unidad,stock_minimo,proveedor,observaciones) "
-                                   "VALUES(?,?,?,?,?,?,?,?)", base).lastrowid
+                nid = db().execute("INSERT INTO insumos(nombre,marca,categoria,presentacion,unidad,stock_minimo,proveedor,observaciones,"
+                                   "contenido_envase,envase) VALUES(?,?,?,?,?,?,?,?,?,?)", base + (cont, envase or None)).lastrowid
                 # Carga manual: NUNCA crea compra, gasto ni movimiento de dinero.
-                if cant and cant > 0:
-                    db().execute("UPDATE insumos SET cantidad_disponible=? WHERE id=?", (cant, nid))
-                if precio is not None:
-                    ajustar_precio_manual(nid, precio, nota="Stock inicial / carga manual (no es una compra)", origen="inicial")
+                if cant_total and cant_total > 0:
+                    db().execute("UPDATE insumos SET cantidad_disponible=? WHERE id=?", (cant_total, nid))
+                if costo_u is not None:
+                    ajustar_precio_manual(nid, costo_u, nota="Stock inicial / carga manual (no es una compra)", origen="inicial")
                 flash("Insumo guardado en el inventario como stock inicial / carga manual. No se registró ninguna compra ni gasto. "
                       "Cuando compres este producto, registrá la compra real desde su ficha.", "ok")
             db().commit()
             return redirect(url_for("insumo_detalle", iid=nid))
         return render_template("insumo_form.html", reg=dict(reg) if reg else {},
-                               iid=iid, cats=cats, medios=lista("medios_pago"), dudas=[])
+                               iid=iid, cats=cats, medios=lista("medios_pago"), dudas=[], unidades=lista_unidades())
 
     @app.route("/inventario/<int:iid>")
     @login_required
@@ -1031,16 +1087,27 @@ def register(app):
         f = request.form
         try:
             fecha = pdate(f.get("fecha"))
-            precio, cant = num(f.get("precio"), None, 0), num(f.get("cantidad"), None, 0)
+            precio = num(f.get("precio"), None, 0)
+            envases = None
+            if ins["contenido_envase"] and f.get("envases") not in (None, ""):
+                envases = num(f.get("envases"), None, 0)  # envases comprados: se suman al stock como contenido
+                cant = envases * ins["contenido_envase"] if envases else None
+            else:
+                cant = num(f.get("cantidad"), None, 0)
             if not fecha or precio is None or not cant or cant <= 0:
                 raise ValueError
         except ValueError:
             bad("Completá fecha, precio y cantidad (mayor a 0).")
             return redirect(url_for("insumo_detalle", iid=iid))
         registrar_compra(ins, iso(fecha), precio, cant, f.get("proveedor", "").strip() or ins["proveedor"],
-                         f.get("observaciones", "").strip(), como_gasto=bool(f.get("como_gasto")), medio=f.get("medio_pago"))
+                         f.get("observaciones", "").strip(), como_gasto=bool(f.get("como_gasto")), medio=f.get("medio_pago"),
+                         envases=envases)
         db().commit()
-        flash("Compra registrada: se sumó al stock y se actualizó el costo por %s." % ins["unidad"], "ok")
+        if envases:
+            flash("Compra registrada: se sumaron %s %s (%s %s) al stock y se actualizó el costo por %s." % (
+                fmt_num(envases), plural_envase(ins["envase"] or "envase", envases), fmt_num(cant), ins["unidad"], ins["unidad"]), "ok")
+        else:
+            flash("Compra registrada: se sumó al stock y se actualizó el costo por %s." % ins["unidad"], "ok")
         return redirect(url_for("insumo_detalle", iid=iid))
 
     @app.post("/compras/<int:cid>/editar")

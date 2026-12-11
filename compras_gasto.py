@@ -33,7 +33,7 @@ def register_compras(app, A):
         return [r["nombre"] for r in q("SELECT nombre FROM categorias WHERE tipo='gasto' ORDER BY id")]
 
     def insumos_activos():
-        return q("SELECT id,nombre,unidad,marca FROM insumos WHERE activo=1 ORDER BY nombre")
+        return q("SELECT id,nombre,unidad,marca,contenido_envase,envase FROM insumos WHERE activo=1 ORDER BY nombre")
 
     # ------------------------------------------------------------ lectura del formulario
     def leer(f):
@@ -136,9 +136,13 @@ def register_compras(app, A):
                 ln["creado"] = True
             if ln["insumo_id"]:
                 ins = q1("SELECT * FROM insumos WHERE id=?", ln["insumo_id"])
+                if ln.get("auto_vinculado") and ins["contenido_envase"] and ln["factor"] == 1:
+                    ln["factor"] = ins["contenido_envase"]  # insumo con presentación: lo comprado se cuenta en envases
                 stock_qty = ln["cantidad"] * ln["factor"]
+                env = ln["cantidad"] if (ins["contenido_envase"] and abs(ln["factor"] - ins["contenido_envase"]) < 1e-9) else None
                 cid = A.registrar_compra(ins, cab["fecha"], ln["subtotal"], stock_qty,
-                                         cab["proveedor"] or ins["proveedor"], obs, como_gasto=True, medio=cab["medio_pago"])
+                                         cab["proveedor"] or ins["proveedor"], obs, como_gasto=True, medio=cab["medio_pago"],
+                                         envases=env)
                 db().execute("""INSERT INTO gasto_items(gc_id,nombre,categoria,precio_unit,cantidad,subtotal,insumo_id,factor,compra_id)
                                 VALUES(?,?,?,?,?,?,?,?,?)""",
                              (gcid, ln["nombre"], ln["categoria"], ln["precio_unit"], ln["cantidad"], ln["subtotal"],

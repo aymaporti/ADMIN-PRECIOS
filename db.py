@@ -195,9 +195,18 @@ def _mig_inventario(c):
     c.execute("CREATE INDEX IF NOT EXISTS i_ip_insumo ON insumo_precios(insumo_id, fecha)")
 
 
+def _mig_presentacion(c):
+    """Versión 5: contenido por envase (insumos) y envases comprados (compras). Solo agrega columnas vacías:
+    el stock y los costos siguen guardados en la unidad de medida, así que nada existente cambia."""
+    agregar_columna(c, "insumos", "contenido_envase", "REAL")
+    agregar_columna(c, "insumos", "envase", "TEXT")
+    agregar_columna(c, "compras", "envases", "REAL")
+
+
 MIGRACIONES = [(2, "Ingresos de la web de turnos (revisión manual)", _mig_web_turnos),
                (3, "Servicio «Esculpidas en pies» (vacío)", _mig_esculpidas_en_pies),
-               (4, "Inventario: presentación y ajustes manuales de precio", _mig_inventario)]
+               (4, "Inventario: presentación y ajustes manuales de precio", _mig_inventario),
+               (5, "Inventario: contenido por envase y envases en stock", _mig_presentacion)]
 VERSION_BASE = 1
 
 
