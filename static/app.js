@@ -111,7 +111,8 @@
       var sel = ln.querySelector("[data-insumo]"), box = ln.querySelector("[data-factor-box]");
       var op = sel.options[sel.selectedIndex];
       box.hidden = !sel.value;
-      ln.querySelector("[data-unidad-txt]").textContent = sel.value ? "(en " + op.getAttribute("data-unidad") + ")" : "";
+      var un = op.getAttribute("data-unidad");
+      ln.querySelector("[data-unidad-txt]").textContent = (sel.value && un) ? "(en " + un + ")" : "";
       var cat = ln.querySelector("[name=it_categoria]");
       if (sel.value) { for (var i = 0; i < cat.options.length; i++) { if (cat.options[i].value === "Materiales") cat.value = "Materiales"; } }
     };

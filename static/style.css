@@ -143,7 +143,7 @@ dialog::backdrop{background:rgba(20,15,10,.5)}
 /* Compras con varios productos */
 .lineas{display:grid;gap:12px}
 .linea{display:grid;gap:10px;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--champ-l)}
-.linea .w-nom,.linea .w-cat,.linea .w-ins,.linea .w-fac{grid-column:1/-1}
+.linea .w-nom,.linea .w-cat,.linea .w-ins,.linea .w-fac,.linea .w-duda{grid-column:1/-1}
 .linea .w-del{display:flex;align-items:flex-end;justify-content:flex-end}
 .linea .sub{display:flex;align-items:center;min-height:44px;font-weight:700;font-size:1.02rem;padding:0 4px}
 .linea [hidden]{display:none}
