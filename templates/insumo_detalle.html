@@ -1,10 +1,11 @@
 {% extends 'base.html' %}{% import '_m.html' as m with context %}{% block title %}{{ ins.nombre }}{% endblock %}
 {% block content %}
-<div class="head"><div><h1>{{ ins.nombre }}{% if not ins.activo %} <span class="badge b-info">Archivado</span>{% endif %}</h1><div class="muted">{{ ins.marca or '' }}{{ ' · ' if ins.marca and ins.categoria }}{{ ins.categoria or '' }}{{ ' · ' if (ins.marca or ins.categoria) and ins.presentacion }}{{ ins.presentacion or '' }}</div></div>
+{% set pi = pres(ins) %}
+<div class="head"><div><h1>{{ ins.nombre }}{% if not ins.activo %} <span class="badge b-info">Archivado</span>{% endif %}</h1><div class="muted">{{ ins.marca or '' }}{{ ' · ' if ins.marca and ins.categoria }}{{ ins.categoria or '' }}{{ ' · ' if (ins.marca or ins.categoria) and ins.presentacion }}{{ ins.presentacion or '' }}</div>{% if pi.tiene %}<div class="muted">{{ pi.cont_txt }}</div>{% endif %}</div>
 <div class="row"><a class="btn ghost sm" href="{{ url_for('insumo_form', iid=ins.id) }}">{{ m.icon('edit') }}Editar</a><a class="btn ghost sm" href="{{ url_for('inventario') }}">Volver</a></div></div>
 <div class="grid kpis">
-<div class="kpi"><div class="l">Disponible</div><div class="v {{ 'err' if ins.cantidad_disponible < 0 }}">{{ ins.cantidad_disponible|n }} {{ ins.unidad }}</div>{% if ins.stock_minimo > 0 and ins.cantidad_disponible <= ins.stock_minimo %}<div class="s err">Por agotarse (aviso en {{ ins.stock_minimo|n }})</div>{% endif %}</div>
-<div class="kpi"><div class="l">Costo por {{ ins.unidad }}</div><div class="v">{{ ins.costo_unitario|ars(2) }}</div><div class="s">{% if cmp %}antes {{ cmp.antes.costo_unitario|ars(2) }} ({{ cmp.antes.fecha|fecha }}){% if cmp.var is not none %} · <b class="{{ 'err' if cmp.var > 0 else 'ok' }}">{{ '+' if cmp.var > 0 }}{{ cmp.var|n(1) }}%</b>{% endif %}{% else %}del último precio registrado{% endif %}</div></div>
+<div class="kpi"><div class="l">Disponible</div><div class="v {{ 'err' if ins.cantidad_disponible < 0 }}">{{ pi.envases_txt if pi.tiene else pi.total_txt }}</div>{% if pi.tiene %}<div class="s">{{ pi.cont_txt }} · contenido total: <b>{{ pi.total_txt }}</b></div>{% endif %}{% if ins.stock_minimo > 0 and ins.cantidad_disponible <= ins.stock_minimo %}<div class="s err">Por agotarse (aviso en {{ ins.stock_minimo|n }})</div>{% endif %}</div>
+<div class="kpi"><div class="l">Costo por {{ ins.unidad }}</div><div class="v">{{ ins.costo_unitario|ars(2) }}</div><div class="s">{% if pi.tiene and pi.costo_envase is not none %}por {{ pi.envase_n }}: {{ pi.costo_envase|ars(2) }} · {% endif %}{% if cmp %}antes {{ cmp.antes.costo_unitario|ars(2) }} ({{ cmp.antes.fecha|fecha }}){% if cmp.var is not none %} · <b class="{{ 'err' if cmp.var > 0 else 'ok' }}">{{ '+' if cmp.var > 0 }}{{ cmp.var|n(1) }}%</b>{% endif %}{% else %}del último precio registrado{% endif %}</div></div>
 <div class="kpi"><div class="l">Valor en stock</div><div class="v">{{ ((ins.cantidad_disponible * ins.costo_unitario) if ins.costo_unitario is not none else none)|ars }}</div></div>
 <div class="kpi"><div class="l">Usado en servicios</div><div class="v">{{ usado.c|n }} {{ ins.unidad }}</div><div class="s">costo {{ usado.t|ars }}</div></div></div>
 
@@ -13,7 +14,7 @@
 <form method="post" action="{{ url_for('compra_nueva', iid=ins.id) }}" class="form two">{{ m.csrf() }}
 {{ m.field('Fecha','fecha',hoy,'date',req=True) }}
 {{ m.field('Precio pagado ($)','precio','','number',req=True) }}
-{{ m.field('Cantidad comprada (' ~ ins.unidad ~ ')','cantidad','','number',req=True) }}
+{% if pi.tiene %}{{ m.field('Cantidad de ' ~ pi.envase_n ~ 's comprados','envases','','number',req=True,hint='Se suman al stock que ya tenés (cada uno trae ' ~ pi.cont_txt.split(" por ")[0] ~ ').') }}{% else %}{{ m.field('Cantidad comprada (' ~ ins.unidad ~ ')','cantidad','','number',req=True) }}{% endif %}
 {{ m.field('Proveedor','proveedor',ins.proveedor) }}
 {{ m.select('Medio de pago','medio_pago',medios,'') }}
 {{ m.field('Observaciones','observaciones','') }}
@@ -25,7 +26,7 @@
 <div class="chart" style="height:110px">{% for c in grafico %}<div class="c" title="{{ c.fecha|fecha }}: {{ c.costo_unitario|ars(2) }}"><div class="bars"><div class="bar bi" style="height:{{ (c.costo_unitario / mx * 100)|round }}%;max-width:28px;width:70%"></div></div><div class="e">{{ c.fecha[5:7] }}/{{ c.fecha[2:4] }}</div></div>{% endfor %}</div>{% endif %}
 {% if hist %}<div class="tw"><table class="stack"><thead><tr><th>Fecha</th><th class="num">Precio</th><th class="num">Cantidad</th><th class="num">Costo/{{ ins.unidad }}</th><th class="num">Variación</th><th></th></tr></thead><tbody>
 {% for c in hist %}{% if c.origen != 'compra' %}<tr><td data-l="Fecha">{{ c.fecha|fecha }}<div class="small muted">{{ 'Stock inicial / carga manual (no es una compra)' if c.origen == 'inicial' else 'Ajuste manual de precio' }}</div></td><td data-l="Precio" class="num">—</td><td data-l="Cantidad" class="num">—</td><td data-l="Costo/{{ ins.unidad }}" class="num">{{ c.costo_unitario|ars(2) }}</td><td data-l="Variación" class="num">{% if c.var is none %}—{% else %}<span class="{{ 'err' if c.var > 0 else 'ok' }}">{{ '+' if c.var > 0 }}{{ c.var|n(1) }}%</span>{% endif %}</td><td></td></tr>{% else %}<tr><td data-l="Fecha">{{ c.fecha|fecha }}{% if c.proveedor %}<div class="small muted">{{ c.proveedor }}</div>{% endif %}{% if c.gc_id %}<div class="small"><a href="{{ url_for('compra_detalle', gcid=c.gc_id) }}">Parte de una compra con varios productos</a></div>{% endif %}</td>
-<td data-l="Precio" class="num">{{ c.precio_total|ars }}</td><td data-l="Cantidad" class="num">{{ c.cantidad|n }} {{ c.unidad }}</td>
+<td data-l="Precio" class="num">{{ c.precio_total|ars }}</td><td data-l="Cantidad" class="num">{{ c.cantidad|n }} {{ c.unidad }}{% if c.envases %}<div class="small muted">{{ c.envases|n }} envase(s)</div>{% endif %}</td>
 <td data-l="Costo/{{ ins.unidad }}" class="num">{{ c.costo_unitario|ars(2) }}</td>
 <td data-l="Variación" class="num">{% if c.var is none %}—{% else %}<span class="{{ 'err' if c.var > 0 else 'ok' }}">{{ '+' if c.var > 0 }}{{ c.var|n(1) }}%</span>{% endif %}</td>
 <td class="acts nowrap"><details><summary class="btn-icon" title="Corregir">{{ m.icon('edit') }}</summary>

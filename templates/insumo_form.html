@@ -1,25 +1,37 @@
 {% extends 'base.html' %}{% import '_m.html' as m with context %}{% block title %}{{ 'Editar' if iid else 'Nuevo' }} insumo{% endblock %}
 {% block content %}
 <div class="head"><h1>{{ 'Editar insumo' if iid else 'Nuevo insumo' }}</h1></div>
-{% if not iid %}{{ m.help('Solo el <b>nombre</b> es obligatorio. Si todavía no sabés el precio o la cantidad, guardalo igual y lo completás después. Aunque cargues stock y costo, <b>no se crea ninguna compra ni gasto</b>: es una carga manual. Las compras reales se registran desde la ficha del insumo y recién ahí se genera el gasto.') }}
+{% if not iid %}{{ m.help('Solo el <b>nombre</b> es obligatorio. <b>Presentación</b> (cuánto trae cada envase) y <b>stock</b> (cuántos envases tenés) son datos separados: el total se calcula solo. Si todavía no sabés el precio o la cantidad, guardalo igual y lo completás después. Aunque cargues stock y costo, <b>no se crea ninguna compra ni gasto</b>: es una carga manual. Las compras reales se registran desde la ficha del insumo y recién ahí se genera el gasto.') }}
 {% else %}{{ m.help('Acá corregís los datos del insumo. Las compras y el historial de precios <b>no se borran</b>. Para registrar una <b>compra real</b> (con gasto) usá su ficha. Si cambiás la cantidad disponible es porque contaste el stock y lo ajustás a mano.') }}{% endif %}
 {% if dudas %}<div class="card" style="border-left:4px solid var(--gold,#b89560)"><h2>¿Es alguno de estos?</h2>
 <p>Ya tenés en el inventario productos con un nombre igual o parecido a «<b>{{ reg.get('nombre') }}</b>». Para no duplicar, fijate si es el mismo:</p>
 <ul>{% for d in dudas %}<li><a href="{{ url_for('insumo_detalle', iid=d.id) }}"><b>{{ d.nombre }}</b></a>{{ ' · ' ~ d.marca if d.marca }}{{ ' · ' ~ d.presentacion if d.presentacion }} ({{ d.unidad }}){% if not d.activo %} <span class="badge b-info">Archivado</span>{% endif %}</li>{% endfor %}</ul>
 <p class="small muted">Si es el mismo, abrilo y registrá la compra real desde su ficha. Si es otro producto distinto, creá uno nuevo igual.</p></div>{% endif %}
-<form method="post" class="card form two">{{ m.csrf() }}
+<form method="post" class="card form two" data-presentacion>{{ m.csrf() }}
 {{ m.field('Nombre','nombre',reg.get('nombre'),req=True) }}
 {{ m.field('Marca (opcional)','marca',reg.get('marca')) }}
 {{ m.select('Categoría (opcional)','categoria',cats,reg.get('categoria')) }}
-{{ m.field('Presentación (opcional)','presentacion',reg.get('presentacion'),hint='Cómo viene el producto: frasco de 15 ml, caja x 100, pote de 500 g…') }}
-<div><label for="unidad">Unidad de medida (opcional)</label><input id="unidad" name="unidad" list="unidades" value="{{ reg.get('unidad') or '' }}" placeholder="ml, g, unidades…"><datalist id="unidades"><option>ml</option><option>g</option><option>unidades</option><option>pares</option><option>metros</option></datalist><span class="hint">Cómo medís este producto: ml, g, unidades, pares… Si la dejás vacía se usa «unidades» y la podés cambiar después.</span></div>
+<div><label for="unidad">Unidad de medida</label><input id="unidad" name="unidad" list="unidades" value="{{ reg.get('unidad') or '' }}" placeholder="ml, g, unidades…"><datalist id="unidades">{% for u in unidades %}<option>{{ u }}</option>{% endfor %}</datalist><span class="hint">Cómo medís este producto: ml, litros, g, kg, unidades, pares, paquetes, cajas… Podés escribir cualquier otra. Si la dejás vacía se usa «unidades».</span></div>
+<div class="span2" style="border-top:1px solid var(--line,#e6dccb);padding-top:10px"><b>Presentación</b><div class="small muted">Cuánto trae cada envase, paquete o unidad. Es un dato aparte del stock. Ejemplos: 30 g por envase · 15 ml por frasco · 100 unidades por caja.</div></div>
+{{ m.field('Contenido de cada envase (opcional)','contenido_envase',reg.get('contenido_envase'),'number',hint='En la unidad de medida de arriba. Ej: 15 (si es un frasco de 15 ml). Si lo dejás vacío, el stock se cuenta directo en la unidad.') }}
+<div><label for="envase">¿Cómo se llama el envase? (opcional)</label><input id="envase" name="envase" list="envases" value="{{ reg.get('envase') or '' }}" placeholder="frasco, envase, caja…"><datalist id="envases"><option>envase</option><option>frasco</option><option>pote</option><option>tubo</option><option>botella</option><option>paquete</option><option>caja</option><option>bolsa</option><option>set</option></datalist></div>
+{{ m.field('Nota de presentación (opcional)','presentacion',reg.get('presentacion'),hint='Texto libre, solo informativo.') }}
 {% if not iid %}
 <div class="span2" style="border-top:1px solid var(--line,#e6dccb);padding-top:10px"><b>Stock inicial / carga manual</b><div class="small muted">Esto <b>no es una compra</b>: no genera gasto ni movimiento de dinero. Solo deja el producto cargado en el inventario.</div></div>
-{{ m.field('Stock inicial (opcional)','cantidad',reg.get('cantidad'),'number',hint='Cuánto tenés hoy de este producto.') }}
-{{ m.field('Costo por unidad ($, opcional)','costo_unitario',reg.get('costo_unitario'),'number',hint='Cuánto te cuesta cada ml, g o unidad. Queda como costo actual. Ejemplo ilustrativo (no se carga): gel de 30 ml a $12.000 → $400 por ml.') }}
+{{ m.field('Stock: cuántos envases o unidades tenés (opcional)','stock_envases',reg.get('stock_envases'),'number',hint='Ej: 3 (envases). Si no indicaste contenido por envase, es la cantidad directa en la unidad de medida.') }}
+{{ m.field('Costo por envase ($, opcional)','costo_envase',reg.get('costo_envase'),'number',hint='Lo que cuesta cada envase (o cada unidad si no indicaste contenido). Queda como costo actual y se calcula el costo por ml, g o unidad. Ejemplo ilustrativo (no se carga): frasco de 30 ml a $12.000 → $400 por ml.') }}
+<div class="span2 card" style="background:var(--bg2,#faf6ef)"><b>Resumen:</b> <span data-resumen>completá contenido y stock para ver el total.</span></div>
 {% else %}
-{{ m.field('Cantidad disponible','cantidad_disponible',reg.get('cantidad_disponible'),'number',hint='Stock actual. Cambialo solo para corregirlo tras un conteo.') }}
-{{ m.field('Costo actual por unidad ($)','costo_unitario',reg.get('costo_unitario'),'number',hint='Opcional. Si lo cambiás, el precio anterior queda en el historial. Para una compra nueva usá la ficha.') }}
+{% set pi = pres(reg) if reg.get('id') else none %}
+<div class="span2" style="border-top:1px solid var(--line,#e6dccb);padding-top:10px"><b>Stock y costo</b><div class="small muted">Cambiarlos acá es un ajuste manual: <b>no crea compras ni gastos</b> y no toca el historial.{% if pi %} Hoy: <b>{{ pi.envases_txt if pi.tiene else pi.total_txt }}</b>{% if pi.tiene %} ({{ pi.total_txt }}){% endif %}.{% endif %}</div></div>
+{% set k = (reg.get('contenido_envase') or 1) if reg.get('id') else 1 %}
+{% set st = (reg.get('cantidad_disponible') / k) if reg.get('id') and reg.get('cantidad_disponible') is not none else reg.get('stock_envases') %}
+{% set ce = (reg.get('costo_unitario') * k) if reg.get('id') and reg.get('costo_unitario') is not none else reg.get('costo_envase') %}
+{{ m.field('Stock: cuántos envases o unidades tenés','stock_envases',st,'number',hint='Cambialo solo si contaste y querés corregirlo. Si cambiás la presentación sin tocar esto, el contenido total no se modifica.') }}
+<input type="hidden" name="stock_orig" value="{{ st if st is not none else '' }}">
+{{ m.field('Costo por envase ($)','costo_envase',ce,'number',hint='Opcional. Si lo cambiás, el precio anterior queda en el historial. Para una compra nueva usá la ficha.') }}
+<input type="hidden" name="costo_orig" value="{{ ce if ce is not none else '' }}">
+<div class="span2 card" style="background:var(--bg2,#faf6ef)"><b>Resumen:</b> <span data-resumen>—</span></div>
 {% endif %}
 {{ m.field('Avisar cuando quede esta cantidad o menos','stock_minimo',reg.get('stock_minimo') or 0,'number',hint='0 = sin aviso.') }}
 {{ m.field('Proveedor (opcional)','proveedor',reg.get('proveedor')) }}
